@@ -7,7 +7,7 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 
 | Phase | State |
 |-------|-------|
-| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic. CI, frontend and eval corpus still to do |
+| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic, frontend. CI and eval corpus still to do |
 | 1 Ingestion and metadata | Done |
 | 2 Chunking, embeddings, duplicate detection | Done |
 | 3 Hybrid retrieval | Done (first eval run on local bge-m3: see results below) |
@@ -15,7 +15,8 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 | 5 Grounded answers with citations, streaming | Done (live Claude calls untested: no API key on this machine) |
 | 6 Authentication, permissions, security | Done |
 | 7 Conversations, follow-ups, error handling | Done |
-| 8 to 12 | Not started (11 is local packaging, not cloud deployment) |
+| 8 React frontend | Done (end-to-end tests run against a mocked API; not yet tried against a live backend with Claude) |
+| 9 to 12 | Not started (11 is local packaging, not cloud deployment) |
 
 ## Quick start
 
@@ -196,3 +197,48 @@ The other security tests:
 | Unexpected bug while streaming | An `internal_error` event, and the partial answer is still saved |
 
 - **Request IDs:** every response has `X-Request-ID`. The same ID is in the logs, in the `done` and `error` events, and in `query_logs.request_id`, so one failed answer can be traced end to end.
+
+## Web app (Phase 8)
+
+```bash
+docker compose up -d          # the API on :8000 (or run uvicorn yourself)
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173 ; /api/* is proxied to the API
+```
+
+Create an organisation on the sign-up page, upload documents in **Library**, then ask in **Chat**. Set `API_URL` if the API is not on `localhost:8000`.
+
+- **Stack:** React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, react-pdf (pdf.js). Light and dark themes follow the OS.
+- **Chat:** conversations in a sidebar (new, rename, delete). Answers stream in as they are written. **Stop** cancels the answer; the server keeps the partial one, marked as stopped. Numbered citation chips sit after the sentences they support. Hovering a chip shows the document, page, heading and quoted text, and clicking it opens the source. Citations to documents the user can no longer read show as a lock.
+- **Answer states:** "not found in your documents"; a partial answer plus **Try again** after a model error; cut off at the length limit; refusal; fallback model; degraded retrieval (keyword only, no rerank, follow-up not rewritten); and a **partially grounded** warning when less than half of a long answer is cited.
+- **Details drawer** for each answer: the rewritten search query, the passages sent to the model with their scores, model, stop reason, tokens (including cache reads), cost, citation coverage, latency per stage (rewrite, retrieval, first token, generation, total) and the request ID for tracing.
+- **Source viewer:** PDFs open at the cited page with the cited text highlighted in the text layer. DOCX, TXT and Markdown show the parsed page text with the quote highlighted; approximate pages are labelled as such. The original file can be downloaded.
+- **Library:** drag-and-drop upload (several files at once); status badges that update on their own until a document is ready; failure reasons with **Retry**; "mostly scanned" warnings; a near-duplicate prompt (**Replace old** / **Keep both**); a sharing dialog (whole organisation, or a person or group with read or reprocess rights); delete. Viewers don't see the upload area.
+- **Admin:** users (add, change role, deactivate), groups and members, the ingestion report (documents, pages, chunks, duplicates, embedding cost) and the audit log with an action filter.
+- **Sign-in:** access and refresh tokens are kept in `localStorage`, so reloads and other tabs stay signed in. The access token is refreshed a minute before it expires, and once more on any 401. The server revokes the whole session when a rotated refresh token is reused, so tabs take turns to refresh (using a Web Lock) and pick up each other's new tokens. Signing out in one tab signs out all of them. The trade-off is that any script on the page could read the tokens, so the app never renders document text as HTML. The one exception is the PDF highlighter, which hands HTML to pdf.js; it escapes every text item, and a unit test checks this.
+- **SSE:** read from `fetch()` rather than `EventSource`, because the request needs a bearer token and a POST body. The parser handles events split across network chunks, CRLF line endings and keep-alive comments. The Vite proxy passes events through as they arrive (checked: events sent 0.7 s apart arrive 0.7 s apart).
+- **New endpoint:** `GET /directory` lists the active users and groups of the caller's own organisation (IDs and names only), so owners who are editors can choose whom to share with. Listing users was admin-only before.
+
+Not included yet: the evaluation dashboard (it needs the Phase 9 `eval_runs` data); limiting a question to chosen documents (the API supports it, the UI doesn't yet); and serving the built app from Docker (Phase 11, nginx).
+
+### Frontend tests
+
+```bash
+cd frontend
+npm run typecheck
+npm test                          # Vitest: SSE parser, answer and citation logic, highlighting (16 tests)
+npx playwright install chromium   # once
+npm run e2e                       # Playwright: 5 end-to-end flows against a mocked API
+```
+
+The Playwright tests replace the API with an in-memory mock (`e2e/mock-api.ts`) that returns the same shapes as the backend, so they need no database, models or Claude key. They cover:
+- a signed-out visitor sent to sign in, and a wrong password;
+- upload → status turns ready → ask → streamed, cited answer → tooltip → details drawer → click the citation → the PDF opens at page 2 with the quote highlighted → back to the chat;
+- the "not found" answer;
+- a model error with a partial answer, then **Try again**;
+- a viewer, who sees no upload area and no admin link.
+
+The backend's own tests cover the server side of each call.
+
+On Windows, run `npm test` from a path with an upper-case drive letter (`D:\...`, not `d:\...`). Otherwise Vitest loads itself twice and every suite fails with "Cannot read properties of undefined (reading 'config')".

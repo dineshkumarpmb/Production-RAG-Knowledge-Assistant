@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import admin, auth, chat, documents, health, search
+from app.api.routes import admin, auth, chat, directory, documents, health, search
 from app.core.config import Settings, get_settings
 from app.core.errors import RequestIdMiddleware, register_exception_handlers
 from app.core.logging import configure_logging
@@ -32,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(search.router)
     app.include_router(chat.router)
+    app.include_router(directory.router)
     return app
 
 

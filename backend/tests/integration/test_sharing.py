@@ -294,3 +294,26 @@ async def test_admin_manages_users_and_groups_of_their_own_organisation_only(
         assert {a.tenant_id for a in s.scalars(select(AuditLog))} == {
             s.scalar(select(User.tenant_id).where(User.id == cast.admin))
         }
+
+
+async def test_directory_lists_only_active_people_and_groups_of_own_organisation(
+    client: httpx.AsyncClient,
+    identity: Identity,
+    cast: Cast,
+    sync_sessions: sessionmaker[Session],
+) -> None:
+    with sync_sessions() as s, s.begin():
+        dave = s.get(User, cast.dave)
+        assert dave is not None
+        dave.is_active = False
+
+    identity.user_id = cast.carol  # a viewer may read it too
+    response = await client.get("/directory")
+    assert response.status_code == 200
+    body = response.json()
+    emails = [u["email"] for u in body["users"]]
+    assert "bob@acme.test" in emails and "admin@acme.test" in emails
+    assert "dave@acme.test" not in emails  # deactivated
+    assert "eve@globex.test" not in emails  # other organisation
+    assert [g["name"] for g in body["groups"]] == ["Finance"]
+    assert set(body["users"][0]) == {"id", "email"}  # no roles or status
