@@ -180,6 +180,7 @@ async def login(
 async def refresh(
     body: RefreshRequest, request: Request, db: DbSession, settings: SettingsDep
 ) -> TokenPair:
+    """Exchange a refresh token for a new token pair; the old refresh token is retired."""
     stored = (
         await db.execute(
             select(RefreshToken)
@@ -235,6 +236,7 @@ async def logout(body: RefreshRequest, db: DbSession) -> Response:
 
 @router.get("/me")
 async def me(user: CurrentUser, db: DbSession) -> Me:
+    """The signed-in user: ID, email, role, organisation and group names."""
     tenant = await db.get(Tenant, user.tenant_id)
     groups = await db.scalars(
         select(Group.name)

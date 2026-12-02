@@ -1,6 +1,6 @@
 # Evaluation
 
-How well the assistant finds the right pages, answers correctly from them, cites them, refuses when the documents don't have the answer, and never shows a document to someone who can't read it. Every number reported in the main README comes from these tools.
+How well the assistant finds the right pages, answers correctly from them, cites them, refuses when the documents don't have the answer, and never shows a document to someone who can't read it. Every reported number comes from these tools: after a run, `python -m app.evaluation.results` regenerates [docs/results.md](../docs/results.md) and the README's results table. Why it is measured this way: [docs/evaluation.md](../docs/evaluation.md).
 
 ## What is here
 
