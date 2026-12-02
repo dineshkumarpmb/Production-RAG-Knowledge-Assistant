@@ -63,7 +63,7 @@ cp .env.example .env              # optional: ANTHROPIC_API_KEY to answer questi
 
 Open **http://localhost:8080** and sign in as `eval-staff@example.com` or `eval-finance@example.com`; the password is in `.demo-password`. Ask *"What is the hotel limit in Paris?"* as both. The travel policy is shared with Finance only, so one user gets a cited answer and the other gets "not found".
 
-The first start builds the images and downloads the local models (about 2.5 GB), and needs about 5 GB of free RAM. With less, use `./scripts/rag up --hosted` (Voyage models; needs a key). The API is at http://localhost:8000/docs. Setup, demo data, backups, migrations and troubleshooting: **[runbook](docs/runbook.md)**.
+The first start builds the images and downloads the local models (about 2.5 GB), and needs about 5 GB of free RAM. With less, use `./scripts/rag up --hosted` (Voyage models; needs a key). The API is at http://localhost:8000/docs. **How to use it, step by step: [user guide](docs/user-guide.md).** Setup, demo data, backups, migrations and troubleshooting: [runbook](docs/runbook.md).
 
 ## Results
 
@@ -110,6 +110,7 @@ Full tables, intervals and sources: [docs/results.md](docs/results.md).
 
 | | |
 |---|---|
+| [docs/user-guide.md](docs/user-guide.md) | **Start here:** running the application and using it (library, sharing, chat, sources, administration) |
 | [docs/components.md](docs/components.md) | How each part works: ingestion, chunking, retrieval, reranking, answers, permissions, conversations, web app |
 | [docs/security.md](docs/security.md) | Security model and threat analysis |
 | [docs/evaluation.md](docs/evaluation.md) | Evaluation methodology; commands and metric definitions in [eval/README.md](eval/README.md) |
