@@ -1,0 +1,637 @@
+{
+  "description": "Evaluation corpus: public-domain US government documents. Files are downloaded by `python -m app.evaluation.fetch_corpus`, not committed. PDFs are used as published; the 18F guides are cleaned Markdown (front matter, template tags and HTML removed) converted to the listed format.",
+  "access_groups": {
+    "organisation": "visible to everyone in the evaluation organisation",
+    "finance": "shared only with the Finance group (permission-restricted questions)"
+  },
+  "documents": [
+    {
+      "file": "nist-csf-2.0.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf",
+      "title": "NIST Cybersecurity Framework (CSF) 2.0",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "3c31f46fee98cac0c4323453e5109291a213b4de7fef8c058af9bf67f717433c"
+    },
+    {
+      "file": "nist-ai-rmf-1.0.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf",
+      "title": "NIST AI Risk Management Framework 1.0",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "7576edb531d9848825814ee88e28b1795d3a84b435b4b797d3670eafdc4a89f1"
+    },
+    {
+      "file": "nist-sp-800-63-4.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63-4.pdf",
+      "title": "NIST SP 800-63-4 Digital Identity Guidelines",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "2f5b107de218a0fc3fe7f7e91b2ece5babb001eda5745b7c568a3cc876002f2d"
+    },
+    {
+      "file": "nist-sp-800-63a-4.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63A-4.pdf",
+      "title": "NIST SP 800-63A-4 Identity Proofing and Enrollment",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "f83654182f0b012f17f6901e6d03e12ef2ba422b341aee875e837094f23e9ad3"
+    },
+    {
+      "file": "nist-sp-800-63b-4.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63B-4.pdf",
+      "title": "NIST SP 800-63B-4 Authentication and Authenticator Management",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "d9ab89576b5ae2cfb3ba37781110788dea27a85a5079496dbfc1a79834670afd"
+    },
+    {
+      "file": "nist-sp-800-63c-4.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63C-4.pdf",
+      "title": "NIST SP 800-63C-4 Federation and Assertions",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "dce901711d044dcdd672fe28c2b012558786db0532e634bd65fa9506f88b3cdb"
+    },
+    {
+      "file": "nist-sp-800-61r3.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf",
+      "title": "NIST SP 800-61r3 Incident Response Recommendations",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "e5593d6bb85daecec7e8d9549400c7b3473bcc3f06e469c82218073afa7fba2d"
+    },
+    {
+      "file": "nist-sp-800-40r4.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf",
+      "title": "NIST SP 800-40r4 Enterprise Patch Management Planning",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "351f4a828d6c0bc8bf98f25ba3f87ec5add0ed8cf8bb4a6e6cb4e7e4a9731833"
+    },
+    {
+      "file": "nist-sp-800-46r2.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-46r2.pdf",
+      "title": "NIST SP 800-46r2 Enterprise Telework and Remote Access Security",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "8d236e4b51c0ff0005e6a5be5724de6ba404954021d26c7d7aa4665b6b38a7de"
+    },
+    {
+      "file": "nist-sp-800-114r1.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-114r1.pdf",
+      "title": "NIST SP 800-114r1 User's Guide to Telework Device Security",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "17712434b2572e05a88c9f6f6364278a8711ea6f5c944f88732b31d8e3aea18a"
+    },
+    {
+      "file": "nist-sp-800-88r2.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf",
+      "title": "NIST SP 800-88r2 Media Sanitization",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "39bb805c72723ed74f08e5806cd8463ca2554a62abb4f97b9d19c0398a8a7c55"
+    },
+    {
+      "file": "nist-sp-800-50r1.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-50r1.pdf",
+      "title": "NIST SP 800-50r1 Cybersecurity and Privacy Learning Program",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "a660833b49acc6e34728e9e224739f7fe169bcbc205d8769221583c5356af70c"
+    },
+    {
+      "file": "nist-sp-800-124r2.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-124r2.pdf",
+      "title": "NIST SP 800-124r2 Managing the Security of Mobile Devices",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "4f6c85849df515c712c80957a1bb9563167a001fc97e13d1302410c169b55c8f"
+    },
+    {
+      "file": "nist-sp-800-218.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf",
+      "title": "NIST SP 800-218 Secure Software Development Framework",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "617746e553a9e2da49bfbd4eef0dfc3094758a39b869314e4173ac36605cde22"
+    },
+    {
+      "file": "nist-sp-800-207.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-207.pdf",
+      "title": "NIST SP 800-207 Zero Trust Architecture",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "0290d6ece24874287316f4bf430fef770aa4ec08a2227c8f2c1e5b2ff975e03d"
+    },
+    {
+      "file": "nist-sp-800-83r1.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-83r1.pdf",
+      "title": "NIST SP 800-83r1 Malware Incident Prevention and Handling",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "c9fbc3e92aab163e9140a72c3598ca62161a64821e3201e528b7a72f0d9285c1"
+    },
+    {
+      "file": "nist-sp-800-171r3.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-171r3.pdf",
+      "title": "NIST SP 800-171r3 Protecting Controlled Unclassified Information",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "3e4631df8b5d61f40a6e542b52779ef30ddbbfff31e09214fa94ad6e6f5e6d08"
+    },
+    {
+      "file": "nist-sp-800-92r1-ipd.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-92r1.ipd.pdf",
+      "title": "NIST SP 800-92r1 (draft) Cybersecurity Log Management Planning",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "216a707bf8f25c9b0c882ed8fb09fc1782c1d1e9902e123b72d57dadf3b707de"
+    },
+    {
+      "file": "nist-sp-800-205.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-205.pdf",
+      "title": "NIST SP 800-205 Attribute Considerations for Access Control",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "93a7e637531a2dfcd11402803e36208ee1259391103194994768d34344cb6141"
+    },
+    {
+      "file": "nist-sp-800-215.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-215.pdf",
+      "title": "NIST SP 800-215 Guide to a Secure Enterprise Network Landscape",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "159e17820a0a337c4a7e9c7ee8b966823e81dc72f5c6229e7d7244c40b0b1645"
+    },
+    {
+      "file": "nist-sp-800-216.pdf",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-216.pdf",
+      "title": "NIST SP 800-216 Federal Vulnerability Disclosure Guidelines",
+      "publisher": "NIST",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "363183f02e9366e63a0913080c6576cb4f10f1b635e0a3f12ad7367d8980b67f"
+    },
+    {
+      "file": "irs-p1.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p1.pdf",
+      "title": "IRS Publication 1: Your Rights as a Taxpayer",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "b76c98a904265a8a25b0fd1a6cfebfe03dd29c1da4c661f2808515ae01c440ac"
+    },
+    {
+      "file": "irs-p3.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p3.pdf",
+      "title": "IRS Publication 3: Armed Forces' Tax Guide",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "925d77d3775a677544895655b7dbd45abf38fe4838fa59445fdcc84c03ce0edc"
+    },
+    {
+      "file": "irs-p5.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p5.pdf",
+      "title": "IRS Publication 5: Your Appeal Rights",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "75d4b3a4bd2773310241cd33372e6c601beeb8798ebd59d2e1eeadb87b12cdc0"
+    },
+    {
+      "file": "irs-p15.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p15.pdf",
+      "title": "IRS Publication 15: Employer's Tax Guide (Circular E)",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "finance",
+      "sha256": "b46c3622439d8521e3a0faca4cd5b5ece3451b526f65f06a5e38d5c9f804c88b"
+    },
+    {
+      "file": "irs-p15a.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p15a.pdf",
+      "title": "IRS Publication 15A: Employer's Supplemental Tax Guide",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "finance",
+      "sha256": "3486cf0ad83401494aa57c688ffb411346ef399bd8202317c1eb3e6d41575c2e"
+    },
+    {
+      "file": "irs-p15b.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p15b.pdf",
+      "title": "IRS Publication 15B: Employer's Tax Guide to Fringe Benefits",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "finance",
+      "sha256": "a0af8513d6f45e65620bfd3eaa564cde7a6912781b9cb1c5b03dcd77b639ec46"
+    },
+    {
+      "file": "irs-p334.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p334.pdf",
+      "title": "IRS Publication 334: Tax Guide for Small Business",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "722639ba7bfd6f5348234b58d21e1afd8cb0c04895138bd5c4539142dde6c60a"
+    },
+    {
+      "file": "irs-p463.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p463.pdf",
+      "title": "IRS Publication 463: Travel, Gift, and Car Expenses",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "ddc3bb15e437bd65c37da2036debdae78c1a0bf5a080b19d5301c81f5ec5ae5d"
+    },
+    {
+      "file": "irs-p501.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p501.pdf",
+      "title": "IRS Publication 501: Dependents, Standard Deduction, and Filing Information",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "288b62a4917f3bc3df0bade7a22c23a8ae648ba9eb5086df5b8b50e881148ff6"
+    },
+    {
+      "file": "irs-p502.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p502.pdf",
+      "title": "IRS Publication 502: Medical and Dental Expenses",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "11801353ab959ee04dcadc1f799b6c0b87e1879680fe6f8511af3fa113690d25"
+    },
+    {
+      "file": "irs-p503.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p503.pdf",
+      "title": "IRS Publication 503: Child and Dependent Care Expenses",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "3a00d0c1a1d6d3a88afdf418b79873f95f6d2de584c330ec67647139c09c5532"
+    },
+    {
+      "file": "irs-p523.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p523.pdf",
+      "title": "IRS Publication 523: Selling Your Home",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "f11fca89408fa329fdbfec9b9bd0aa22f411f30704e805088076d89a754f736b"
+    },
+    {
+      "file": "irs-p525.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p525.pdf",
+      "title": "IRS Publication 525: Taxable and Nontaxable Income",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "39b0fa5e04c5d159a34583da12a91326f396f69286f4b7a6f399d34cebc2c25b"
+    },
+    {
+      "file": "irs-p526.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p526.pdf",
+      "title": "IRS Publication 526: Charitable Contributions",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "607011d9065a39b2fa3e08eda90c6313c581c2d4515f00fc23b0ae0a145435ae"
+    },
+    {
+      "file": "irs-p529.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p529.pdf",
+      "title": "IRS Publication 529: Miscellaneous Deductions",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "67888809ad60fb366c996692ebd5d7531865c8d4199d73fa9be267d87d4da29e"
+    },
+    {
+      "file": "irs-p551.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p551.pdf",
+      "title": "IRS Publication 551: Basis of Assets",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "0fbd4f0d37d575f95bd3dbdff09be846a2bf62e882902e02f0318739c4f904d2"
+    },
+    {
+      "file": "irs-p560.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p560.pdf",
+      "title": "IRS Publication 560: Retirement Plans for Small Business",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "1f1f7abe9ba6ade003036a47b2baa6bddbeac82f81d2220abf9f704778d6809f"
+    },
+    {
+      "file": "irs-p575.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p575.pdf",
+      "title": "IRS Publication 575: Pension and Annuity Income",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "30bd37ccfcb1fe2e191abadbb38ce7cf7fcbb638e3065335436dd6025a35caa5"
+    },
+    {
+      "file": "irs-p583.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p583.pdf",
+      "title": "IRS Publication 583: Starting a Business and Keeping Records",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "finance",
+      "sha256": "c551e158204ab8365dbedc30b144a09e971375a362e0a9b9d5db46e106f3ac3c"
+    },
+    {
+      "file": "irs-p587.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p587.pdf",
+      "title": "IRS Publication 587: Business Use of Your Home",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "7f68de213b25a0f826b6112191fcf89e29c121865ef59c4945f8699de0a6d2af"
+    },
+    {
+      "file": "irs-p590a.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p590a.pdf",
+      "title": "IRS Publication 590A: Contributions to Individual Retirement Arrangements (IRAs)",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "ca0e42873cfd66d2d9bfd082125d381f8a0c2f3b0a441d7d65ab5ccc06a0e1c7"
+    },
+    {
+      "file": "irs-p590b.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p590b.pdf",
+      "title": "IRS Publication 590B: Distributions from Individual Retirement Arrangements (IRAs)",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "d18a592e55ce56d43953dc338272ece3984565792d6dca06989a6ca8121f7360"
+    },
+    {
+      "file": "irs-p596.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p596.pdf",
+      "title": "IRS Publication 596: Earned Income Credit (EIC)",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "29e8c6695912318253743210fcd68aaa10ad874c76edcab4aa7dc4b23ff51dbf"
+    },
+    {
+      "file": "irs-p936.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p936.pdf",
+      "title": "IRS Publication 936: Home Mortgage Interest Deduction",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "a4ef802b92ddd40ce2d00331b5012834dd274fd6ce74624586a1ea7dc31c32de"
+    },
+    {
+      "file": "irs-p969.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p969.pdf",
+      "title": "IRS Publication 969: Health Savings Accounts and Other Tax-Favored Health Plans",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "d51681ecae43d517415500efe6f7dcc1bba65fed09b48d416f18d6407a5b522f"
+    },
+    {
+      "file": "irs-p970.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p970.pdf",
+      "title": "IRS Publication 970: Tax Benefits for Education",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "167f3d6df0d9370a3980b25b7a2e7b479ab7f336cce763d1f0c1c4962b18285e"
+    },
+    {
+      "file": "irs-p1635.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p1635.pdf",
+      "title": "IRS Publication 1635: Understanding Your EIN",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "f144809d6d8daf773ae43a17ea446276e078719308ede01b96d5aeba23fc6a6f"
+    },
+    {
+      "file": "irs-p1779.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p1779.pdf",
+      "title": "IRS Publication 1779: Independent Contractor or Employee",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "0fde8fe9eea7568549af7e251c30b1c932559c79e23426840168984c22485e69"
+    },
+    {
+      "file": "irs-p4557.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p4557.pdf",
+      "title": "IRS Publication 4557: Safeguarding Taxpayer Data",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "849d8dc5557b3c1c7c71b99371bb66407a9a08d0d6ddd20c09891f8014f90fbf"
+    },
+    {
+      "file": "irs-p4681.pdf",
+      "url": "https://www.irs.gov/pub/irs-pdf/p4681.pdf",
+      "title": "IRS Publication 4681: Canceled Debts, Foreclosures, Repossessions, and Abandonments",
+      "publisher": "IRS",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "d87305a0e1817a7f7e7a06bde669586ef76c763878c674196542b624ad5958e7"
+    },
+    {
+      "file": "opm-leave-childbirth-adoption-foster-care.pdf",
+      "url": "https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/handbook-on-leave-and-workplace-flexibilities-for-childbirth-adoption-and-foster-care.pdf",
+      "title": "OPM Handbook on Leave and Workplace Flexibilities for Childbirth, Adoption, and Foster Care",
+      "publisher": "OPM",
+      "license": "US government work, public domain in the US (17 U.S.C. 105)",
+      "access": "organisation",
+      "sha256": "55020426ecc727f2baf4c13a1c60df08ca087364932bc5b66ef4ea939f308546"
+    },
+    {
+      "file": "18f-engineering-our-approach-code-review.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/our-approach/code-review.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "2ee2d3e75110cba9a24b37182f7e5a51779ead89dc6b2c1a4e688a688da687f0"
+    },
+    {
+      "file": "18f-engineering-our-approach-incident-reports.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/our-approach/incident-reports.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "7b684c7a2dc16d8d62d0c49ca8012b41f18b31a262c17d4034b94895c19d5173"
+    },
+    {
+      "file": "18f-engineering-our-approach-on-call.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/our-approach/on-call.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "4f07fa41951dc1b2fada8368ca3ece4167504da16d84350bc2f271d4fdee6bd4"
+    },
+    {
+      "file": "18f-engineering-security-secrets.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/security/secrets.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "4f776ba368aab96bb766e4e8dc72e55e355fc91c266f5ec66d8e4709d51cde1b"
+    },
+    {
+      "file": "18f-engineering-security-dependency-remediation.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/security/dependency-remediation.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "af9555c22ae4c2cc53ddbb2710fc95785bf76085fa4b9f510037dc4b6ff0fd4c"
+    },
+    {
+      "file": "18f-engineering-our-approach-release-checklist.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/our-approach/release-checklist.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "74b8e91895f6cc533ad59d673416e83b133fc8f3400ef481d1c5a996c0042d91"
+    },
+    {
+      "file": "18f-eng-hiring-interviews.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/eng-hiring/interviews.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "8622b1b0d72fdd7af69a5c3a977ea62a574413e37c3f505f006a0ab35b815f86"
+    },
+    {
+      "file": "18f-accessibility-forms.md",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/accessibility/forms.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-md",
+      "access": "organisation",
+      "sha256": "c06554e3e4342a359f380805ea16f377780af107c77aac368e4ef0ba6387f296"
+    },
+    {
+      "file": "18f-derisking-government-tech-home-vendor-management.docx",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/derisking-government-tech/home/vendor-management.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-docx",
+      "access": "organisation",
+      "sha256": "c64c5ab4312718e8642e366f7f2530275b9a6726ebe8c178ef587422b356630b"
+    },
+    {
+      "file": "18f-derisking-government-tech-home-buying-development-services.docx",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/derisking-government-tech/home/buying-development-services.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-docx",
+      "access": "organisation",
+      "sha256": "76510138c12edc3fef1a5cfa690e5984e2e96d80900d01b2a6bf8e575daa6663"
+    },
+    {
+      "file": "18f-derisking-qasp.docx",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/derisking/qasp.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-docx",
+      "access": "organisation",
+      "sha256": "963ec02a1b9991b0050aa2ceb2fe29ef574b30a6828ea4f6b07a95eb81935c8c"
+    },
+    {
+      "file": "18f-derisking-federal-field-guide-3-planning.docx",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/derisking/federal-field-guide/3-planning.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-docx",
+      "access": "organisation",
+      "sha256": "a05a9580e368d7bafba9fd3eb1ae6d25e876b2d689aa0fe56ff8f17148e29a5e"
+    },
+    {
+      "file": "18f-engineering-security-incident-response-drills.docx",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/security/incident-response-drills.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-docx",
+      "access": "organisation",
+      "sha256": "a3848a4ba3d5bf9b0e6d3efddeab300cc020a29e8da45ae20c517b7852c8fbcf"
+    },
+    {
+      "file": "18f-content-guide-our-style-numbers-and-percentages.txt",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/content-guide/our-style/numbers-and-percentages.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-txt",
+      "access": "organisation",
+      "sha256": "a855d6b4edfa2a87f65f16d189abee88c6c4ba7618c16b6f9585ee193c2c31d2"
+    },
+    {
+      "file": "18f-content-guide-our-approach-plain-language.txt",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/content-guide/our-approach/plain-language.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-txt",
+      "access": "organisation",
+      "sha256": "e9b6777870e91ed953c768bfd34a90d96274fe31577113e3b604f7eefd232a31"
+    },
+    {
+      "file": "18f-engineering-tools-datastore-selection.txt",
+      "url": "https://raw.githubusercontent.com/18F/guides/debc24b34f23686194d9fe42e391859d569bd39a/content/engineering/tools/datastore-selection.md",
+      "title": null,
+      "publisher": "18F (GSA)",
+      "license": "US government work, public domain in the US; CC0 1.0 worldwide",
+      "transform": "markdown-clean-to-txt",
+      "access": "organisation",
+      "sha256": "4f6be787af9f676b3e8161ecd61fb1124e1de3d1672d586e69e10504d67f9de2"
+    }
+  ]
+}

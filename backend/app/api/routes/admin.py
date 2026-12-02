@@ -24,6 +24,7 @@ from app.db.models import (
     Chunk,
     Document,
     DocumentPage,
+    EvalRun,
     Group,
     Role,
     User,
@@ -357,3 +358,32 @@ async def ingestion_report(db: DbSession, admin: AdminPrincipal) -> IngestionRep
         embedding_cost_usd=round(sum(e.get("cost_usd", 0.0) for e in embedding), 6),
         embedding_cache_hits=sum(e.get("cache_hits", 0) for e in embedding),
     )
+
+
+class EvalRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    dataset: str
+    split: str
+    config: dict[str, Any]
+    metrics: dict[str, Any]
+    git_sha: str | None
+    created_at: datetime
+
+
+@router.get("/eval-runs")
+async def eval_runs(
+    db: DbSession,
+    admin: AdminPrincipal,
+    kind: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[EvalRunOut]:
+    """Recorded evaluation runs of this organisation (python -m app.evaluation.*), newest first.
+    Headline metrics only; per-question results stay in the report files."""
+    query = select(EvalRun).where(EvalRun.tenant_id == admin.tenant_id)
+    if kind:
+        query = query.where(EvalRun.kind == kind)
+    rows = await db.scalars(query.order_by(EvalRun.created_at.desc(), EvalRun.id).limit(limit))
+    return [EvalRunOut.model_validate(r) for r in rows]

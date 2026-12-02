@@ -64,6 +64,18 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
 
     if (path === "/auth/me") return json(route, me);
     if (path === "/directory") return json(route, { users: [], groups: [] });
+    if (path === "/admin/eval-runs") {
+      return json(route, [
+        { id: "r1", kind: "answers", dataset: "qa.jsonl", split: "test", git_sha: "abc1234", created_at: now(),
+          config: { model: "claude-opus-5-5", effort: "medium" },
+          metrics: { correctness_score: 0.82, groundedness: 0.95, citation_precision: 0.9, abstention_accuracy: 0.9,
+                     leaks: 0, first_token_p50_ms: 1400, cost_mean_usd: 0.012 } },
+        { id: "r2", kind: "retrieval", dataset: "qa.jsonl (dev)", split: "dev", git_sha: "abc1234", created_at: now(),
+          config: {}, metrics: { hybrid: { "recall@5": 0.84, mrr: 0.71, "ndcg@10": 0.75, leaks: 0 },
+                                  "hybrid+rerank": { "recall@5": 0.9, mrr: 0.8, "ndcg@10": 0.83, leaks: 0 } } },
+      ]);
+    }
+    if (path.startsWith("/admin/")) return json(route, []);
 
     // --- documents
     if (path === "/documents" && method === "GET") {

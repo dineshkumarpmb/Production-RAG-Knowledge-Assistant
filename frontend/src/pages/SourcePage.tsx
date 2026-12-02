@@ -128,7 +128,7 @@ export default function SourcePage() {
                 <PdfViewer data={file.data} page={page} highlight={highlight} onPageCount={setPdfPages} />
               </Suspense>
             ) : (
-              file.isPending && <Spinner label="Loading PDF" />
+              file.isPending && <Spinner label="Downloading PDF" />
             ))}
           {!isPdf && doc.data && (
             <>
