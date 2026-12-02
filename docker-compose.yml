@@ -23,6 +23,16 @@ x-settings: &settings
   LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
   LLM_EFFORT: ${LLM_EFFORT:-medium}
   LLM_HELPER_MODEL: ${LLM_HELPER_MODEL:-claude-haiku-5-5}  # rewrites follow-ups, summarises
+  # Load testing without spend (Phase 10): LLM_PROVIDER=simulated. Refused when ENV=prod.
+  LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+  # Observability and cost (Phase 10). Tracing: OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
+  # with the `observability` profile.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
+  DAILY_BUDGET_USD: ${DAILY_BUDGET_USD:-}
+  BUDGET_ACTION: ${BUDGET_ACTION:-alert}
+  RATE_LIMIT_CHAT_PER_MINUTE: ${RATE_LIMIT_CHAT_PER_MINUTE:-20}
+  RATE_LIMIT_SEARCH_PER_MINUTE: ${RATE_LIMIT_SEARCH_PER_MINUTE:-60}
 
 x-backend: &backend
   <<: *image
@@ -103,6 +113,42 @@ services:
   worker:
     <<: *backend
     command: celery -A app.workers.celery_app:celery_app worker --loglevel=INFO --concurrency=1 -Q ingestion  # one job at a time: models share little RAM
+
+  # --- Observability (Phase 10): docker compose --profile observability up -d -----------------
+  # Jaeger: traces at http://localhost:16686 (set OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318)
+  jaeger:
+    image: jaegertracing/jaeger:2.8.0
+    profiles: ["observability"]
+    ports:
+      - "16686:16686"  # UI
+      - "4318:4318"  # OTLP over HTTP
+
+  # Prometheus: metrics and alert rules at http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["observability"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  # Grafana: the "RAG Knowledge Assistant" dashboard at http://localhost:3000 (admin / admin)
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: ["observability"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rag.json
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
 
 volumes:
   pgdata:

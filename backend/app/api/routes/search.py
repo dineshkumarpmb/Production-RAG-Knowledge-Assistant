@@ -12,6 +12,7 @@ from app.db.access import Principal
 from app.db.models import FileType
 from app.db.session import get_async_sessionmaker
 from app.embeddings import get_embedding_provider
+from app.embeddings.query_cache import get_query_embedding_cache
 from app.rerank import get_reranker
 from app.retrieval.context import ContextBlock
 from app.retrieval.service import HybridRetriever, RetrievalConfig, VectorSearchUnavailable
@@ -26,6 +27,7 @@ def get_retriever(settings: SettingsDep) -> HybridRetriever:
         partial(get_embedding_provider, settings),
         RetrievalConfig.from_settings(settings),
         reranker_factory=partial(get_reranker, settings),
+        query_cache=get_query_embedding_cache(settings.query_embedding_cache_size),
     )
 
 

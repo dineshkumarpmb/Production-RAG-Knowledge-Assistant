@@ -3,6 +3,9 @@ then, optionally, a cross-encoder reranks the top candidates.
 
 Failures degrade instead of failing the request, and say so in `degraded`: no query
 embedding means keyword-only results, and no reranker means the fused order is kept.
+
+Every stage is timed into `timings_ms`, a tracing span and the
+`rag_retrieval_stage_duration_seconds` histogram.
 """
 
 import asyncio
@@ -17,9 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.metrics import DEGRADED, RETRIEVAL_SECONDS
+from app.core.telemetry import tracer
 from app.db.access import Principal, RlsContext, set_rls_async
 from app.db.models import Chunk, Document
 from app.embeddings import EmbeddingError, EmbeddingProvider
+from app.embeddings.query_cache import QueryEmbeddingCache
 from app.ingestion.chunking import with_source_header
 from app.rerank import Reranker, RerankError
 from app.retrieval.context import ContextBlock, assemble_context
@@ -77,11 +83,19 @@ class RetrievalResult:
 
 
 async def _timed[T](timings: dict[str, float], name: str, work: Awaitable[T]) -> T:
+    """Await `work` as a retrieval stage: a span, a timing and a histogram observation."""
     started = time.perf_counter()
-    try:
-        return await work
-    finally:
-        timings[name] = round((time.perf_counter() - started) * 1000, 2)
+    with tracer.start_as_current_span(name):
+        try:
+            return await work
+        finally:
+            _record(timings, name, started)
+
+
+def _record(timings: dict[str, float], name: str, started: float) -> None:
+    seconds = time.perf_counter() - started
+    timings[name] = round(seconds * 1000, 2)
+    RETRIEVAL_SECONDS.labels(name).observe(seconds)
 
 
 class HybridRetriever:
@@ -91,10 +105,12 @@ class HybridRetriever:
         embedder_factory: Callable[[], EmbeddingProvider],
         config: RetrievalConfig,
         reranker_factory: Callable[[], Reranker | None] | None = None,
+        query_cache: QueryEmbeddingCache | None = None,
     ) -> None:
         self._sessions = session_factory
         self._embedder_factory = embedder_factory
         self._reranker_factory = reranker_factory
+        self._query_cache = query_cache
         self.config = config
 
     async def search(
@@ -108,6 +124,43 @@ class HybridRetriever:
         config: RetrievalConfig | None = None,
         collapse_duplicates: bool = True,
         rerank: bool = False,
+    ) -> SearchResult:
+        with tracer.start_as_current_span(
+            "search", attributes={"search.mode": str(mode), "search.top_k": top_k}
+        ) as span:
+            result = await self._search(
+                principal,
+                query,
+                mode=mode,
+                top_k=top_k,
+                filters=filters,
+                config=config,
+                collapse_duplicates=collapse_duplicates,
+                rerank=rerank,
+            )
+            span.set_attributes(
+                {
+                    "search.hits": len(result.hits),
+                    "search.keyword_candidates": len(result.keyword),
+                    "search.vector_candidates": len(result.vector),
+                    "search.reranked": result.reranker_model is not None,
+                    "search.not_found": result.not_found,
+                    "search.degraded": result.degraded,
+                }
+            )
+            return result
+
+    async def _search(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        mode: Mode,
+        top_k: int,
+        filters: SearchFilters | None,
+        config: RetrievalConfig | None,
+        collapse_duplicates: bool,
+        rerank: bool,
     ) -> SearchResult:
         cfg = config or self.config
         filters = filters or SearchFilters()
@@ -132,9 +185,14 @@ class HybridRetriever:
         async def run_vector() -> list[RankedChunk]:
             try:
                 provider = await asyncio.to_thread(self._embedder_factory)
-                vector = await _timed(
-                    timings, "embed_query", asyncio.to_thread(provider.embed_query, query)
-                )
+                cache = self._query_cache
+                vector = cache.get(provider.model_name, query) if cache is not None else None
+                if vector is None:
+                    vector = await _timed(
+                        timings, "embed_query", asyncio.to_thread(provider.embed_query, query)
+                    )
+                    if cache is not None:
+                        cache.put(provider.model_name, query, vector)
             except EmbeddingError as exc:
                 log.warning("search.vector_unavailable", error=str(exc))
                 if mode == Mode.VECTOR:
@@ -167,11 +225,13 @@ class HybridRetriever:
         )
 
         rankings = {Retriever.KEYWORD: keyword, Retriever.VECTOR: vector}
+        fuse_started = time.perf_counter()
         fused = reciprocal_rank_fusion(
             {r: ranking for r, ranking in rankings.items() if ranking},
             k=cfg.rrf_k,
             weights={Retriever.KEYWORD: cfg.keyword_weight, Retriever.VECTOR: cfg.vector_weight},
         )
+        _record(timings, "fuse", fuse_started)
         pool = max(top_k, cfg.rerank_candidates) if rerank else top_k
         hits = await _timed(
             timings, "hydrate", self._hydrate(fused, pool, rls, collapse=collapse_duplicates)
@@ -183,7 +243,9 @@ class HybridRetriever:
             and cfg.rerank_min_score is not None
             and (hits[0].rerank_score or 0.0) < cfg.rerank_min_score
         )
-        timings["total"] = round((time.perf_counter() - started) * 1000, 2)
+        _record(timings, "total", started)
+        for reason in degraded:
+            DEGRADED.labels(reason).inc()
         log.info(
             "search.completed",
             mode=mode,

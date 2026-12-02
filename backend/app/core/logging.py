@@ -3,6 +3,8 @@ import sys
 
 import structlog
 
+from app.core.telemetry import add_trace_ids
+
 
 def configure_logging(level: str = "INFO", json: bool = True) -> None:
     """Configure structlog to emit one JSON object per log line (or pretty output in dev)."""
@@ -12,6 +14,7 @@ def configure_logging(level: str = "INFO", json: bool = True) -> None:
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
+            add_trace_ids,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.StackInfoRenderer(),

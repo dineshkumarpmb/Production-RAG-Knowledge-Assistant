@@ -75,6 +75,22 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
                                   "hybrid+rerank": { "recall@5": 0.9, mrr: 0.8, "ndcg@10": 0.83, leaks: 0 } } },
       ]);
     }
+    if (path === "/admin/usage") {
+      const days = Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(Date.now() - (6 - i) * 86_400_000).toISOString().slice(0, 10);
+        return { date: d, questions: i + 2, cost_usd: 0.01 * (i + 1), input_tokens: 4000, output_tokens: 600,
+                 cache_read_tokens: 2000, not_found: i === 3 ? 1 : 0, errors: 0 };
+      });
+      return json(route, {
+        days: 7, since: now(), questions: 35, cost_usd: 0.28, cost_per_question_usd: 0.008, p95_cost_per_question_usd: 0.02,
+        cache_read_share: 0.33, today_cost_usd: 0.07, daily_budget_usd: 0.05, budget_action: "alert", budget_exceeded: true,
+        daily: days,
+        users: [{ user_id: "u1", email: "alice@example.com", questions: 35, cost_usd: 0.28, last_asked: now() }],
+        models: [{ model: "claude-opus-5-5", questions: 35, cost_usd: 0.28, input_tokens: 28000, output_tokens: 4200 }],
+        latency: [{ stage: "total", samples: 35, p50_ms: 4200, p95_ms: 9100 },
+                  { stage: "first_token", samples: 35, p50_ms: 1300, p95_ms: 2600 }],
+      });
+    }
     if (path.startsWith("/admin/")) return json(route, []);
 
     // --- documents

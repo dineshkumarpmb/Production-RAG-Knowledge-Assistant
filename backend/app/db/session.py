@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
+from typing import Any
 
 from sqlalchemy import URL, create_engine, make_url
 from sqlalchemy.ext.asyncio import (
@@ -24,7 +25,17 @@ def sync_url(url: str) -> URL:
 
 @lru_cache
 def get_async_engine() -> AsyncEngine:
-    return create_async_engine(get_settings().database_url, pool_pre_ping=True)
+    settings = get_settings()
+    pool: dict[str, Any] = {}
+    if not settings.database_url.startswith("sqlite"):
+        # One hybrid search holds up to three connections at once (keyword, vector, hydrate)
+        # next to the request's own, so the default pool (5 + 10) queues under load.
+        pool = {
+            "pool_size": settings.db_pool_size,
+            "max_overflow": settings.db_max_overflow,
+            "pool_timeout": settings.db_pool_timeout_seconds,
+        }
+    return create_async_engine(settings.database_url, pool_pre_ping=True, **pool)
 
 
 @lru_cache

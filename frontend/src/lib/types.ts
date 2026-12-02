@@ -269,3 +269,33 @@ export interface EvalRun {
   git_sha: string | null;
   created_at: string;
 }
+
+// GET /admin/usage
+export interface UsageDay {
+  date: string; // YYYY-MM-DD (UTC)
+  questions: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  not_found: number;
+  errors: number;
+}
+
+export interface UsageReport {
+  days: number;
+  since: string;
+  questions: number;
+  cost_usd: number;
+  cost_per_question_usd: number | null;
+  p95_cost_per_question_usd: number | null;
+  cache_read_share: number | null;
+  today_cost_usd: number;
+  daily_budget_usd: number | null;
+  budget_action: "alert" | "block";
+  budget_exceeded: boolean;
+  daily: UsageDay[];
+  users: { user_id: string; email: string | null; questions: number; cost_usd: number; last_asked: string }[];
+  models: { model: string; questions: number; cost_usd: number; input_tokens: number; output_tokens: number }[];
+  latency: { stage: string; samples: number; p50_ms: number | null; p95_ms: number | null }[];
+}

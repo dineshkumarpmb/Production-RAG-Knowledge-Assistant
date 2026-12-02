@@ -13,7 +13,8 @@ Yields `(event, payload)` pairs for Server-Sent Events, in this order:
 
 `done` and `error` carry the request ID, which also appears in logs and the query log.
 
-After iteration, `AnswerRun.outcome` holds everything needed to store the message and log.
+After iteration, `AnswerRun.outcome` holds everything needed to store the message and log;
+`outcome.record_metrics()` adds it to the Prometheus metrics once the answer is finished.
 """
 
 import time
@@ -22,7 +23,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
+from opentelemetry.trace import Status, StatusCode
 
+from app.core.metrics import ANSWER_SECONDS, ANSWERS, COST_USD, DEGRADED, LLM_TOKENS
+from app.core.telemetry import tracer
 from app.db.access import Principal
 from app.generation.claude import AnswerGenerator, LLMError
 from app.generation.conversation import ConversationHelper
@@ -54,6 +58,8 @@ class AnswerOutcome:
     history_messages: int = 0
     summary_used: bool = False
     helper_usage: Usage = field(default_factory=Usage)  # query rewriting
+    helper_model: str | None = None
+    retrieval_cost_usd: float = 0.0  # hosted reranking (local models cost nothing per query)
     cancelled: bool = False
     text: str = ""
     citations: list[Citation] = field(default_factory=list)
@@ -89,6 +95,7 @@ class AnswerOutcome:
             "citation_coverage": citation_coverage(self.text, self.spans),
             "usage": self.usage.__dict__,
             "helper_usage": self.helper_usage.__dict__,
+            "retrieval_cost_usd": self.retrieval_cost_usd,
             "search_query": self.search_query,
             "history_messages": self.history_messages,
             "summary_used": self.summary_used,
@@ -100,7 +107,40 @@ class AnswerOutcome:
 
     @property
     def total_cost_usd(self) -> float:
-        return round(self.usage.cost_usd + self.helper_usage.cost_usd, 6)
+        return round(self.usage.cost_usd + self.helper_usage.cost_usd + self.retrieval_cost_usd, 6)
+
+    @property
+    def result(self) -> str:
+        if self.cancelled:
+            return "cancelled"
+        if self.error:
+            return "error"
+        return "not_found" if self.not_found else "answered"
+
+    def record_metrics(self) -> None:
+        """Count this answer in the Prometheus metrics (call once, when it is finished)."""
+        ANSWERS.labels(self.result).inc()
+        for stage in ("rewrite", "retrieval", "first_token", "generation", "total"):
+            if stage in self.timings_ms and not (stage == "total" and self.cancelled):
+                ANSWER_SECONDS.labels(stage).observe(self.timings_ms[stage] / 1000)
+        for model, usage in ((self.model, self.usage), (self.helper_model, self.helper_usage)):
+            if model is None:
+                continue
+            for kind, tokens in (
+                ("input", usage.input_tokens),
+                ("output", usage.output_tokens),
+                ("cache_read", usage.cache_read_tokens),
+                ("cache_write", usage.cache_write_tokens),
+            ):
+                if tokens:
+                    LLM_TOKENS.labels(model, kind).inc(tokens)
+        for component, cost in (
+            ("answer", self.usage.cost_usd),
+            ("helper", self.helper_usage.cost_usd),
+            ("rerank", self.retrieval_cost_usd),
+        ):
+            if cost:
+                COST_USD.labels(component).inc(cost)
 
 
 def add_usage(a: Usage, b: Usage) -> Usage:
@@ -180,14 +220,19 @@ class AnswerRun:
         context = self._history
         if self._summary:
             context = [HistoryMessage("assistant", f"(Summary so far) {self._summary}"), *context]
-        try:
-            result = await self._helper.rewrite(out.question, context)
-        except LLMError as exc:
-            log.warning("answer.rewrite_unavailable", code=exc.code)
-            out.degraded.append("rewrite_unavailable")
-        else:
-            out.search_query = result.text
-            out.helper_usage = add_usage(out.helper_usage, result.usage)
+        out.helper_model = getattr(self._helper, "model", None)
+        with tracer.start_as_current_span("rewrite") as span:
+            try:
+                result = await self._helper.rewrite(out.question, context)
+            except LLMError as exc:
+                log.warning("answer.rewrite_unavailable", code=exc.code)
+                out.degraded.append("rewrite_unavailable")
+                DEGRADED.labels("rewrite_unavailable").inc()
+                span.set_status(Status(StatusCode.ERROR, exc.code))
+            else:
+                out.search_query = result.text
+                out.helper_usage = add_usage(out.helper_usage, result.usage)
+                span.set_attribute("llm.cost_usd", result.usage.cost_usd)
         out.timings_ms["rewrite"] = _ms(started)
 
     async def events(self) -> AsyncIterator[Event]:
@@ -195,14 +240,19 @@ class AnswerRun:
         started = time.perf_counter()
 
         await self._rewrite()
-        retrieval = await self._retriever.retrieve(
-            self._principal,
-            out.search_query,
-            top_k=self._top_k,
-            token_budget=self._token_budget,
-            filters=self._filters,
-        )
+        with tracer.start_as_current_span("retrieve") as span:
+            retrieval = await self._retriever.retrieve(
+                self._principal,
+                out.search_query,
+                top_k=self._top_k,
+                token_budget=self._token_budget,
+                filters=self._filters,
+            )
+            span.set_attribute("retrieve.context_passages", len(retrieval.blocks))
         search = retrieval.search
+        out.retrieval_cost_usd = search.rerank_cost_usd
+        # Stage breakdown (keyword, embed_query, vector, fuse, hydrate, rerank) for the query log.
+        out.timings_ms.update({k: v for k, v in search.timings_ms.items() if k != "total"})
         out.degraded += search.degraded
         out.retrieved_chunk_ids = [str(h.chunk_id) for h in search.hits]
         out.context_chunk_ids = [str(c) for b in retrieval.blocks for c in b.chunk_ids]
@@ -250,6 +300,32 @@ class AnswerRun:
         out = self.outcome
         out.model = self._generator.model
         generation_started = time.perf_counter()
+        # Not made current: this generator yields to the response stream between events, and a
+        # context attached across a yield cannot be detached cleanly if the client leaves.
+        span = tracer.start_span("generate", attributes={"llm.model": out.model})
+        try:
+            async for name, payload in self._stream(blocks, started):
+                yield name, payload
+        except LLMError as exc:
+            span.set_status(Status(StatusCode.ERROR, exc.code))
+            raise
+        finally:
+            span.set_attributes(
+                {
+                    "llm.model": out.model or "",
+                    "llm.input_tokens": out.usage.input_tokens,
+                    "llm.output_tokens": out.usage.output_tokens,
+                    "llm.cache_read_tokens": out.usage.cache_read_tokens,
+                    "llm.cost_usd": out.usage.cost_usd,
+                    "llm.stop_reason": out.stop_reason or "",
+                    "llm.first_token_ms": out.timings_ms.get("first_token", 0.0),
+                }
+            )
+            span.end()
+        out.timings_ms["generation"] = _ms(generation_started)
+
+    async def _stream(self, blocks: list[ContextBlock], started: float) -> AsyncIterator[Event]:
+        out = self.outcome
         async for event in self._generator.stream(
             out.question, blocks, self._history, self._summary
         ):
@@ -283,7 +359,6 @@ class AnswerRun:
                     out.truncated = done.truncated
                     out.refusal_category = done.refusal_category
                     out.usage = done.usage
-        out.timings_ms["generation"] = _ms(generation_started)
 
     def _done_payload(self) -> dict[str, Any]:
         out = self.outcome

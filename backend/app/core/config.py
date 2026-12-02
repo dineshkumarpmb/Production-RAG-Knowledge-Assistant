@@ -113,6 +113,30 @@ class Settings(BaseSettings):
     rate_limit_upload_per_minute: int = 30
     rate_limit_login_per_minute: int = 10
 
+    # Observability (Phase 10). Spans are exported over OTLP/HTTP when an endpoint is set (the
+    # standard OTEL_EXPORTER_OTLP_ENDPOINT variable, e.g. http://jaeger:4318).
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_service_name: str = "rag-api"
+    otel_sample_ratio: float = 1.0  # share of traces kept (parent-based)
+    metrics_enabled: bool = True  # Prometheus metrics at GET /metrics
+    metrics_token: SecretStr | None = None  # bearer token for /metrics; required when ENV=prod
+
+    # Cost control (Phase 10): an organisation's answer spend per UTC day, in USD.
+    daily_budget_usd: float | None = None  # None: no budget
+    budget_action: Literal["alert", "block"] = "alert"  # block: refuse questions once spent
+
+    # Performance (Phase 10)
+    query_embedding_cache_size: int = 1000  # recent query embeddings kept in memory; 0: off
+    db_pool_size: int = 10  # per API process; a hybrid search holds up to 3 connections
+    db_max_overflow: int = 20
+    db_pool_timeout_seconds: float = 30.0
+
+    # Load testing without an API key or spend: a simulated generator streams a cited extract
+    # with Claude-like timing. Refused when ENV=prod.
+    llm_provider: Literal["anthropic", "simulated"] = "anthropic"
+    simulated_first_token_ms: int = 800
+    simulated_tokens_per_second: float = 80.0
+
     @property
     def is_prod(self) -> bool:
         return self.env == "prod"
