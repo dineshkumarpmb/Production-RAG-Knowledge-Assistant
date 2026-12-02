@@ -7,7 +7,7 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 
 | Phase | State |
 |-------|-------|
-| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic, frontend. CI and eval corpus still to do |
+| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic, frontend, evaluation corpus. CI still to do |
 | 1 Ingestion and metadata | Done |
 | 2 Chunking, embeddings, duplicate detection | Done |
 | 3 Hybrid retrieval | Done (first eval run on local bge-m3: see results below) |
@@ -16,7 +16,8 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 | 6 Authentication, permissions, security | Done |
 | 7 Conversations, follow-ups, error handling | Done |
 | 8 React frontend | Done (end-to-end tests run against a mocked API; not yet tried against a live backend with Claude) |
-| 9 to 12 | Not started (11 is local packaging, not cloud deployment) |
+| 9 Evaluation dataset and harness | Built: 68-document corpus, 197 labelled questions, retrieval and end-to-end answer harness with LLM judges. **Not yet run on the full corpus** (needs the stack running and an Anthropic key); dataset awaiting human review |
+| 10 to 12 | Not started (11 is local packaging, not cloud deployment) |
 
 ## Quick start
 
@@ -242,3 +243,20 @@ The Playwright tests replace the API with an in-memory mock (`e2e/mock-api.ts`) 
 The backend's own tests cover the server side of each call.
 
 On Windows, run `npm test` from a path with an upper-case drive letter (`D:\...`, not `d:\...`). Otherwise Vitest loads itself twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
+
+## Evaluation (Phase 9)
+
+Details, commands and metric definitions: [eval/README.md](eval/README.md).
+
+- **Corpus:** 68 public-domain US government documents (`eval/corpus/manifest.json`): NIST security and digital-identity guidance, 30 IRS publications, an OPM leave handbook (52 PDFs, 2,552 pages) and 16 18F engineering and procurement guides converted to Markdown, DOCX and plain text, so every parser is covered. `fetch_corpus` downloads them and checks each file's SHA-256 (IRS revises its publications yearly; a changed file would move gold pages, so it is an error). Four employer-tax publications are shared only with a Finance group.
+- **Dataset:** 197 questions (136 dev / 61 frozen test) across seven types: single-fact, paraphrase, exact-term, numeric, multi-hop, unanswerable and permission-restricted. Each has a reference answer and gold pages whose `evidence` quote is verified against the text the app extracts, so a wrong page number fails validation. Drafted by Claude and machine-checked; human review is pending (`eval/datasets/REVIEW.md` has the checklist and the questions flagged while drafting).
+- **Retrieval harness** (extended from Phase 3): asks as the question's user with their groups, so access rules apply. Every search, including unanswerable questions, is checked for documents the user cannot read (**leaks fail the run**). New: dev/test splits, retrieval-setting overrides for ablations, a baseline regression check (`--baseline`, `--max-drop`).
+- **Answer harness** (`app.evaluation.answers`): runs the real answer pipeline per question, then scores correctness (judge vs reference answer), groundedness (claims supported by the passages), citation precision, citation coverage, gold-page citation, context recall, abstention and false refusals, leaks, time to first token and cost. The judge is `claude-sonnet-5-5` (not the answer model), with structured outputs and an optional Message Batches mode at half price. A run prints a cost estimate and asks before spending. Reports end with a failure list for analysis.
+- **Judge reliability:** `judges agreement` compares the judge with hand labels (exact agreement, Cohen's kappa).
+- **Ablations:** generator model and effort, top-k, fusion and search settings as flags; chunking and embedding settings by re-ingesting; `compare` tabulates any set of reports.
+- **Recorded runs:** each run's configuration and headline metrics go to a new `eval_runs` table (migration 0007), shown in the web app under **Admin → Evaluation** (`GET /admin/eval-runs`).
+- **Fixed on the way:** the Sonnet 5.5 cache-read price (was $0.20 per million tokens; it is $0.10). The Phase 3 retrieval evaluation searched without the user's groups, which would have hidden group-shared documents.
+
+### Results
+
+Not yet measured on this corpus. The Phase 3 numbers above come from the 4-document sample. Next: start the stack, `load_corpus --manifest` (about 2,500 pages through local bge-m3; expect an hour or more on this laptop, much less with `EMBEDDING_PROVIDER=voyage`), run the retrieval evaluation (free), then the answer evaluation on the test split with an Anthropic key. The cost estimate is printed before anything is spent.

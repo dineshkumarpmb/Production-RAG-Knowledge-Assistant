@@ -29,6 +29,7 @@ test("signed-out visitors are sent to sign in; a wrong password shows the error"
 });
 
 test("upload, ask, and open the cited page from the citation", async ({ page }) => {
+  test.slow(); // renders a PDF: slow on a small machine running several browsers
   await mockApi(page);
   await signIn(page);
   await uploadPolicy(page);
@@ -61,7 +62,7 @@ test("upload, ask, and open the cited page from the citation", async ({ page }) 
   await chip.click();
   await expect(page).toHaveURL(/\/documents\/[^?]+\?page=2$/);
   await expect(page.getByText("Page 2 of 2")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator(".react-pdf__Page canvas")).toBeVisible();
+  await expect(page.locator(".react-pdf__Page canvas")).toBeVisible({ timeout: 45_000 }); // pdf.js is CPU-heavy when browsers run in parallel
   await expect(page.locator(".react-pdf__Page__textContent mark").first()).toContainText("capped at EUR 200", { timeout: 15_000 });
 
   // Back returns to the conversation.
@@ -100,4 +101,15 @@ test("viewers cannot upload and do not see admin", async ({ page }) => {
   await page.getByRole("link", { name: "Library" }).click();
   await expect(page.getByText(/Viewers can read and ask questions/)).toBeVisible();
   await expect(page.getByTestId("file-input")).toHaveCount(0);
+});
+
+test("admins see evaluation runs on the admin page", async ({ page }) => {
+  await mockApi(page, { role: "admin" });
+  await signIn(page);
+  await page.getByRole("link", { name: "Admin" }).click();
+  await page.getByRole("tab", { name: "Evaluation" }).click();
+  await expect(page.getByText("claude-opus-5-5")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "82.0%" })).toBeVisible(); // correctness score
+  await expect(page.getByRole("cell", { name: "hybrid+rerank" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "90.0%" }).first()).toBeVisible();
 });

@@ -3,9 +3,9 @@ import { useState, type ReactNode } from "react";
 import { Badge, Button, ErrorNote, formatDate, formatUsd, inputClass, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import type { AuditOut, GroupOut, IngestionReport, Role, UserOut } from "../lib/types";
+import type { AuditOut, EvalRun, GroupOut, IngestionReport, Role, UserOut } from "../lib/types";
 
-const TABS = ["Users", "Groups", "Ingestion", "Audit log"] as const;
+const TABS = ["Users", "Groups", "Ingestion", "Evaluation", "Audit log"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AdminPage() {
@@ -31,6 +31,7 @@ export default function AdminPage() {
         {tab === "Users" && <Users />}
         {tab === "Groups" && <Groups />}
         {tab === "Ingestion" && <Ingestion />}
+        {tab === "Evaluation" && <Evaluation />}
         {tab === "Audit log" && <Audit />}
       </div>
     </div>
@@ -364,6 +365,109 @@ function Audit() {
           {log.data?.length === 0 && <p className="p-4 text-sm text-muted">No entries.</p>}
         </div>
       )}
+    </>
+  );
+}
+
+const pct = (v: unknown) => (typeof v === "number" ? `${(v * 100).toFixed(1)}%` : "–");
+const num = (v: unknown, unit = "") => (typeof v === "number" ? `${v.toLocaleString()}${unit}` : "–");
+
+function Evaluation() {
+  const runs = useQuery({ queryKey: ["eval-runs"], queryFn: () => api.get<EvalRun[]>("/admin/eval-runs") });
+  if (runs.isPending) return <Spinner />;
+  if (runs.error) return <ErrorNote error={runs.error} />;
+  const answers = runs.data.filter((r) => r.kind === "answers");
+  const retrieval = runs.data.filter((r) => r.kind === "retrieval");
+  if (runs.data.length === 0)
+    return (
+      <p className="text-sm text-muted">
+        No evaluation runs yet. Runs of <code>python -m app.evaluation.retrieval</code> and <code>python -m app.evaluation.answers</code> by this
+        organisation's evaluation accounts appear here; full per-question results are in <code>eval/reports/</code>.
+      </p>
+    );
+  return (
+    <>
+      <Panel title="Answer quality">
+        {answers.length === 0 ? (
+          <p className="text-sm text-muted">No answer evaluations yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  {["When", "Split", "Model", "Correct", "Grounded", "Citation precision", "Abstention", "Leaks", "TTFT p50", "$ / question"].map((h) => (
+                    <th key={h} className="px-2 py-1 font-medium whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {answers.map((r) => {
+                  const m = r.metrics;
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-2 py-1.5 whitespace-nowrap text-muted" title={r.git_sha ?? undefined}>
+                        {formatDate(r.created_at)}
+                      </td>
+                      <td className="px-2 py-1.5">{r.split}</td>
+                      <td className="px-2 py-1.5 whitespace-nowrap">
+                        {String(r.config["model"] ?? "–")} <span className="text-muted">{String(r.config["effort"] ?? "")}</span>
+                      </td>
+                      <td className="px-2 py-1.5 tabular-nums">{pct(m["correctness_score"])}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{pct(m["groundedness"])}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{pct(m["citation_precision"])}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{pct(m["abstention_accuracy"])}</td>
+                      <td className="px-2 py-1.5">
+                        <Badge tone={m["leaks"] ? "bad" : "ok"}>{num(m["leaks"])}</Badge>
+                      </td>
+                      <td className="px-2 py-1.5 tabular-nums">{num(m["first_token_p50_ms"], " ms")}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{typeof m["cost_mean_usd"] === "number" ? formatUsd(m["cost_mean_usd"]) : "–"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <Panel title="Retrieval">
+        {retrieval.length === 0 ? (
+          <p className="text-sm text-muted">No retrieval evaluations yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  {["When", "Split", "Search", "Recall@5", "MRR", "nDCG@10", "Leaks"].map((h) => (
+                    <th key={h} className="px-2 py-1 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {retrieval.flatMap((r) =>
+                  Object.entries(r.metrics as Record<string, Record<string, number>>).map(([setup, m], i) => (
+                    <tr key={`${r.id}-${setup}`}>
+                      <td className="px-2 py-1.5 whitespace-nowrap text-muted">{i === 0 ? formatDate(r.created_at) : ""}</td>
+                      <td className="px-2 py-1.5">{i === 0 ? r.split : ""}</td>
+                      <td className="px-2 py-1.5">{setup}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{pct(m["recall@5"])}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{num(m["mrr"])}</td>
+                      <td className="px-2 py-1.5 tabular-nums">{num(m["ndcg@10"])}</td>
+                      <td className="px-2 py-1.5">
+                        <Badge tone={m["leaks"] ? "bad" : "ok"}>{num(m["leaks"] ?? 0)}</Badge>
+                      </td>
+                    </tr>
+                  )),
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <p className="text-xs text-muted">Headline numbers only. Failure analysis and per-question results are in the report files under eval/reports/.</p>
     </>
   );
 }

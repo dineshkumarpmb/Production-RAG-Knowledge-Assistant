@@ -257,3 +257,15 @@ export interface IngestionReport {
   embedding_cost_usd: number;
   embedding_cache_hits: number;
 }
+
+export interface EvalRun {
+  id: string;
+  kind: "retrieval" | "answers";
+  dataset: string;
+  split: string;
+  config: Record<string, unknown>;
+  // answers: flat metrics; retrieval: metrics per search configuration
+  metrics: Record<string, unknown>;
+  git_sha: string | null;
+  created_at: string;
+}
