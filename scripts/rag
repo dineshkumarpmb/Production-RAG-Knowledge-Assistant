@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Local operations for the RAG Knowledge Assistant (docs/runbook.md).
+#
+#   ./scripts/rag up [--hosted|--gpu] [--observability]   build and start; waits until healthy
+#   ./scripts/rag seed [--sample]       demo organisation, users and documents
+#   ./scripts/rag status | logs [service] | down
+#   ./scripts/rag eval retrieval|answers [args]   run an evaluation inside the api container
+#   ./scripts/rag backup                database + uploaded files -> backups/<time>/
+#   ./scripts/rag restore backups/<time> [--yes]
+#   ./scripts/rag migrate | rollback [revision] | migrations
+#   ./scripts/rag reset [--all] [--yes] delete data (and with --all the downloaded models)
+#   ./scripts/rag psql | shell
+#
+# Works in bash on Linux and macOS, and in Git Bash on Windows.
+set -euo pipefail
+export MSYS_NO_PATHCONV=1 # Git Bash: don't rewrite /data-style container paths
+
+cd "$(dirname "$0")/.."
+COMPOSE_FILES=(-f docker-compose.yml)
+PROFILES=()
+[ -f .compose-variant ] && read -r VARIANT <.compose-variant || VARIANT=""
+case "$VARIANT" in
+  hosted) COMPOSE_FILES+=(-f docker-compose.hosted.yml) ;;
+  gpu) COMPOSE_FILES+=(-f docker-compose.gpu.yml) ;;
+esac
+
+# ${arr[@]+...}: an empty array is "unbound" under set -u in bash 3.2 (macOS)
+dc() { docker compose "${COMPOSE_FILES[@]}" ${PROFILES[@]+"${PROFILES[@]}"} "$@"; }
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+confirm() { # confirm "question" "$@" -> continue only on y, or when --yes was given
+  local question=$1; shift
+  for arg in "$@"; do [ "$arg" = "--yes" ] && return 0; done
+  read -r -p "$question [y/N] " answer
+  [ "$answer" = "y" ] || [ "$answer" = "Y" ] || die "cancelled"
+}
+
+demo_password() { # RAG_PASSWORD, or one generated once and kept in .demo-password
+  if [ -n "${RAG_PASSWORD:-}" ]; then echo "$RAG_PASSWORD"; return; fi
+  if [ ! -f .demo-password ]; then
+    # No `tr </dev/urandom | head`: tr would die of SIGPIPE, which pipefail turns into an error.
+    head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c 1-20 >.demo-password
+  fi
+  cat .demo-password
+}
+
+project() { dc config --format json | sed -n 's/^  "name": "\(.*\)",$/\1/p' | head -n 1; }
+
+cmd=${1:-help}
+shift || true
+case "$cmd" in
+  up)
+    for arg in "$@"; do
+      case "$arg" in
+        --hosted) echo hosted >.compose-variant ;;
+        --gpu) echo gpu >.compose-variant ;;
+        --local) rm -f .compose-variant ;;
+        --observability) PROFILES+=(--profile observability) ;;
+        *) die "unknown option $arg" ;;
+      esac
+    done
+    exec "$0" _up ${PROFILES[@]+"${PROFILES[@]}"}
+    ;;
+  _up)
+    [ $# -gt 0 ] && PROFILES=("$@")
+    say "Building and starting (${VARIANT:-local models}); the first start downloads models and takes a while"
+    dc up -d --build --wait --wait-timeout 3600
+    say "Ready: http://localhost:${WEB_PORT:-8080}  (API http://localhost:8000/docs)"
+    echo "Next: ./scripts/rag seed --sample   (or 'seed' for the full 68-document corpus)"
+    ;;
+  down) dc down ;;
+  status) dc ps ;;
+  logs) dc logs -f --tail=200 "$@" ;;
+
+  seed)
+    password=$(demo_password)
+    if [ "${1:-}" = "--sample" ]; then
+      dc exec -T -e RAG_PASSWORD="$password" api python -m app.evaluation.load_corpus --sample
+    else
+      say "Downloading the evaluation corpus (68 documents, checksums verified)"
+      dc exec -T api python -m app.evaluation.fetch_corpus
+      say "Uploading and processing it (about 2,500 pages: an hour or more on CPU)"
+      dc exec -T -e RAG_PASSWORD="$password" api python -m app.evaluation.load_corpus --manifest
+    fi
+    say "Demo accounts (password in .demo-password unless RAG_PASSWORD was set):"
+    echo "  eval-admin@example.com    admin: uploads, users, groups, usage"
+    echo "  eval-staff@example.com    viewer: documents shared with everyone"
+    echo "  eval-finance@example.com  viewer in the Finance group: also the finance-only documents"
+    ;;
+
+  eval)
+    kind=${1:-}; shift || true
+    case "$kind" in
+      retrieval | answers) dc exec api python -m "app.evaluation.$kind" "$@" ;;
+      *) die "usage: rag eval retrieval|answers [args]" ;;
+    esac
+    ;;
+
+  backup)
+    dir="backups/$(date -u +%Y%m%d-%H%M%S)"
+    mkdir -p "$dir"
+    say "Database -> $dir/db.dump"
+    dc exec -T postgres pg_dump -U rag -d rag --format=custom >"$dir/db.dump"
+    say "Uploaded files -> $dir/uploads.tgz"
+    dc exec -T api tar czf - -C /data uploads >"$dir/uploads.tgz"
+    dc exec -T api alembic current 2>/dev/null | tail -n 1 >"$dir/alembic-revision.txt" || true
+    ls -lh "$dir"
+    ;;
+
+  restore)
+    dir=${1:-}; shift || true
+    [ -f "$dir/db.dump" ] && [ -f "$dir/uploads.tgz" ] || die "usage: rag restore backups/<time> (needs db.dump and uploads.tgz)"
+    confirm "Replace ALL current data with $dir?" "$@"
+    say "Stopping the app"
+    dc stop frontend api worker
+    say "Restoring the database"
+    dc exec -T postgres pg_restore -U rag -d rag --clean --if-exists --single-transaction <"$dir/db.dump"
+    say "Restoring uploaded files"
+    dc run --rm --no-deps -T --entrypoint sh api -c 'rm -rf /data/uploads/* && tar xzf - -C /data' <"$dir/uploads.tgz"
+    say "Applying any newer migrations and starting again"
+    dc up -d --wait
+    ;;
+
+  migrate) dc run --rm migrate alembic upgrade head ;;
+  migrations) dc run --rm migrate sh -c 'alembic current && alembic history --indicate-current' ;;
+  rollback)
+    target=${1:--1}; shift || true
+    say "Current revision:"; dc run --rm migrate alembic current
+    confirm "Downgrade the database to $target? Take a backup first (rag backup)." "$@"
+    dc stop api worker frontend
+    dc run --rm migrate alembic downgrade "$target"
+    echo "Rolled back. Check out the matching code version before starting the app again;"
+    echo "starting this version runs 'migrate' and upgrades the database again."
+    ;;
+
+  reset)
+    confirm "Delete all documents, users and conversations (and with --all, the downloaded models)?" "$@"
+    name=$(project)
+    dc down --remove-orphans
+    volumes=(pgdata uploads)
+    for arg in "$@"; do [ "$arg" = "--all" ] && volumes+=(hf_cache); done
+    for v in "${volumes[@]}"; do docker volume rm "${name}_${v}" 2>/dev/null && echo "removed ${name}_${v}" || true; done
+    rm -f .demo-password
+    say "Clean. Start again with: ./scripts/rag up"
+    ;;
+
+  psql) dc exec postgres psql -U rag -d rag ;;
+  shell) dc exec api sh ;;
+
+  help | -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$cmd' (try: ./scripts/rag help)" ;;
+esac

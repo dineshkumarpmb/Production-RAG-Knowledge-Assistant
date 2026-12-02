@@ -1,24 +1,38 @@
-# Everything runs locally. `docker compose up -d --build`; the first start downloads the local
-# models (~2.5 GB) into the `hf_cache` volume, so it takes a while once.
+# The whole assistant on one machine:
+#
+#   docker compose up -d          # http://localhost:8080 (web app), :8000 (API)
+#
+# Start-up order is gated by health checks: postgres and redis -> migrate (runs once, then
+# exits) -> models -> api and worker -> frontend. The first start builds the images and
+# downloads the local models (~2.5 GB) into the `hf_cache` volume, so it takes a while once.
+#
+# Variants (docs/runbook.md):
+#   docker compose -f docker-compose.yml -f docker-compose.hosted.yml up -d   # Voyage models, no `models`
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d      # local models on an NVIDIA GPU
+#   docker compose --profile observability up -d                             # + Jaeger, Prometheus, Grafana
+#
+# Settings come from the environment or a `.env` file next to this one (see .env.example).
+
 x-image: &image
   build:
     context: ./backend
     args:
-      EXTRAS: local
+      EXTRAS: ${BACKEND_EXTRAS:-local}  # "" for a smaller image when only hosted models are used
   image: rag-backend:local
 
 x-settings: &settings
   ENV: ${ENV:-dev}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   # Local by default: bge-m3 embeddings and a cross-encoder reranker, served by `models`.
-  # For hosted Voyage instead: EMBEDDING_PROVIDER=voyage / RERANKER_PROVIDER=voyage + key.
+  # For hosted Voyage instead: docker-compose.hosted.yml (needs VOYAGE_API_KEY).
   EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
   EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
   RERANKER_PROVIDER: ${RERANKER_PROVIDER:-local}
   RERANKER_MODEL: ${RERANKER_MODEL:-}
   RERANK_MIN_SCORE: ${RERANK_MIN_SCORE:-}
   VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
-  # Answers (Phase 5): Claude via the Anthropic API.
+  # Answers (Phase 5): Claude via the Anthropic API. Without a key, search and the library work;
+  # questions fail with a clear "not configured" error.
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
   LLM_EFFORT: ${LLM_EFFORT:-medium}
@@ -33,6 +47,7 @@ x-settings: &settings
   BUDGET_ACTION: ${BUDGET_ACTION:-alert}
   RATE_LIMIT_CHAT_PER_MINUTE: ${RATE_LIMIT_CHAT_PER_MINUTE:-20}
   RATE_LIMIT_SEARCH_PER_MINUTE: ${RATE_LIMIT_SEARCH_PER_MINUTE:-60}
+  ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
 
 x-backend: &backend
   <<: *image
@@ -41,7 +56,7 @@ x-backend: &backend
     # The app runs as `rag_app` so Postgres row-level security applies; migrations run as the
     # owner. Both roles live only inside this local stack.
     DATABASE_URL: postgresql+psycopg://rag_app:${APP_DB_PASSWORD:-rag_app}@postgres:5432/rag
-    MIGRATION_DATABASE_URL: postgresql+psycopg://rag:rag@postgres:5432/rag
+    MIGRATION_DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD:-rag}@postgres:5432/rag
     APP_DB_PASSWORD: ${APP_DB_PASSWORD:-rag_app}
     JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me}
     REDIS_URL: redis://redis:6379/0
@@ -50,25 +65,30 @@ x-backend: &backend
     MODEL_SERVER_URL: http://models:8001
   volumes:
     - uploads:/data/uploads
+  restart: unless-stopped
   depends_on:
     postgres:
       condition: service_healthy
     redis:
       condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
     models:
       condition: service_healthy
+      required: false  # absent with docker-compose.hosted.yml
 
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: rag
-      POSTGRES_PASSWORD: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}
       POSTGRES_DB: rag
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"  # 5433 on the host avoids clashing with a local Postgres
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"  # 5433 avoids clashing with a local Postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
       interval: 5s
@@ -78,24 +98,43 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  # Applies database migrations, then exits; the api and worker start only if it succeeded.
+  # Roll back one step: docker compose run --rm migrate alembic downgrade -1
+  migrate:
+    <<: *image
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *settings
+      DATABASE_URL: postgresql+psycopg://rag_app:${APP_DB_PASSWORD:-rag_app}@postgres:5432/rag
+      MIGRATION_DATABASE_URL: postgresql+psycopg://rag:${POSTGRES_PASSWORD:-rag}@postgres:5432/rag
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-rag_app}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # Loads the embedding model and reranker once; the API and worker call it over HTTP.
+  # Needs about 2.5 GB of RAM and 2.5 GB of disk (the hf_cache volume) with the defaults.
   models:
     <<: *image
-    command: uvicorn app.model_server:app --host 0.0.0.0 --port 8001
+    command: ["uvicorn", "app.model_server:app", "--host", "0.0.0.0", "--port", "8001"]
     environment:
       <<: *settings
       LOCAL_MODEL_DTYPE: ${LOCAL_MODEL_DTYPE:-float32}
+      LOCAL_MODEL_DEVICE: ${LOCAL_MODEL_DEVICE:-}
     volumes:
       - hf_cache:/home/app/.cache/huggingface
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -103,16 +142,46 @@ services:
 
   api:
     <<: *backend
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - uploads:/data/uploads
-      - ./eval:/eval  # datasets in, reports out (python -m app.evaluation.retrieval)
+      - ./eval:/eval  # datasets and corpus in, reports out (python -m app.evaluation.*)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   worker:
     <<: *backend
-    command: celery -A app.workers.celery_app:celery_app worker --loglevel=INFO --concurrency=1 -Q ingestion  # one job at a time: models share little RAM
+    # One job at a time: the models share little RAM.
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "-Q", "ingestion"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app:celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  # The web app (nginx): serves the built frontend and proxies /api/ to the api service.
+  frontend:
+    build:
+      context: ./frontend
+    image: rag-frontend:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   # --- Observability (Phase 10): docker compose --profile observability up -d -----------------
   # Jaeger: traces at http://localhost:16686 (set OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318)
@@ -120,8 +189,8 @@ services:
     image: jaegertracing/jaeger:2.8.0
     profiles: ["observability"]
     ports:
-      - "16686:16686"  # UI
-      - "4318:4318"  # OTLP over HTTP
+      - "127.0.0.1:16686:16686"  # UI
+      - "127.0.0.1:4318:4318"  # OTLP over HTTP
 
   # Prometheus: metrics and alert rules at http://localhost:9090
   prometheus:
@@ -129,7 +198,7 @@ services:
     profiles: ["observability"]
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -143,7 +212,7 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rag.json
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

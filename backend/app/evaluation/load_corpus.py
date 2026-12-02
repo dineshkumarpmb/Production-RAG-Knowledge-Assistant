@@ -3,7 +3,10 @@
     # The labelled evaluation corpus: organisation, users, group and access rules included.
     python -m app.evaluation.load_corpus --manifest
 
-    # Any folder, as an existing account (e.g. the small sample corpus).
+    # The 4-document sample, set up the same way (a quick demo on a small machine).
+    python -m app.evaluation.load_corpus --sample
+
+    # Any folder, as an existing account.
     python -m app.evaluation.load_corpus ../eval/corpus/sample --email you@example.com
 
 Passwords come from --password or the RAG_PASSWORD variable (with --manifest, the same one is
@@ -13,6 +16,10 @@ With --manifest it creates (or reuses) the "Evaluation" organisation and its acc
 (app.evaluation.users), the Finance group with the finance account in it, uploads every file
 in eval/corpus/manifest.json from eval/corpus/public/, then shares each document as the
 manifest says: `organisation` with everyone, `finance` with the Finance group only.
+
+With --sample it does the same for the four documents in eval/corpus/sample: three shared with
+everyone, the travel policy with the Finance group only. Signed in as eval-staff, "what is the
+hotel limit?" is not found; as eval-finance it is answered.
 
 Uses the normal upload path (validation, storage, worker), so it needs `docker compose up`.
 Re-running is safe: files already uploaded come back as duplicates and sharing is idempotent.
@@ -35,6 +42,8 @@ from app.ingestion.validation import EXTENSIONS
 _DONE = {"ready", "failed"}
 ROOT = Path(__file__).resolve().parents[3]
 MANIFEST = ROOT / "eval" / "corpus" / "manifest.json"
+SAMPLE = ROOT / "eval" / "corpus" / "sample"
+SAMPLE_ACCESS = {"travel-expenses.md": "finance"}  # the rest: organisation
 
 
 def _message(response: httpx.Response) -> str:
@@ -179,6 +188,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("--manifest", nargs="?", const=MANIFEST, type=Path)
+    parser.add_argument(
+        "--sample", action="store_true", help="the 4-document sample, with the same accounts"
+    )
     parser.add_argument("--api", default="http://localhost:8000")
     parser.add_argument("--timeout", type=float, default=4 * 3600, help="seconds to wait")
     parser.add_argument("--email", help="an editor or admin account (folder mode)")
@@ -188,6 +200,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("give --password or set RAG_PASSWORD")
 
     with httpx.Client(base_url=args.api, timeout=300) as client:
+        if args.sample:
+            files = sorted(p for p in SAMPLE.iterdir() if p.suffix.lower() in EXTENSIONS)
+            documents = [
+                {"file": f.name, "access": SAMPLE_ACCESS.get(f.name, "organisation")} for f in files
+            ]
+            ensure_organisation(client, args.password)
+            group_id = ensure_accounts(client, args.password)
+            ids = upload_and_wait(client, files, args.timeout)
+            apply_access(client, documents, ids, group_id)
+            return 0
         if args.manifest:
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
             folder = args.manifest.parent / "public"

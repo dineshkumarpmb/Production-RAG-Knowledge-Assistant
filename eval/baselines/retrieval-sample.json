@@ -1,0 +1,9 @@
+{
+  "_comment": "Minimum scores for the CI smoke evaluation (4-document sample, 12 answerable questions), checked with --max-drop 0. Set below the Phase 3 results (README) so CPU nondeterminism does not fail the build; any leak fails regardless. Raise them deliberately when retrieval improves.",
+  "summaries": [
+    {"config": "keyword", "metrics": {"recall@5": 0.9, "mrr": 0.8}},
+    {"config": "vector", "metrics": {"recall@5": 0.9, "mrr": 0.9}},
+    {"config": "hybrid", "metrics": {"recall@5": 0.9, "mrr": 0.9}},
+    {"config": "hybrid+rerank", "metrics": {"recall@5": 0.9, "mrr": 0.85}}
+  ]
+}
