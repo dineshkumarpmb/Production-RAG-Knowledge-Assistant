@@ -15,6 +15,9 @@ search query first, so retrieval works for "what about contractors?".
 
 If the client disconnects mid-answer, the upstream Claude stream is cancelled and the partial
 answer is still saved, with the tokens used so far, marked `cancelled`.
+
+With DAILY_BUDGET_USD set, a question asked after the organisation's spend for the day has
+reached it raises the budget alarm, and is refused when BUDGET_ACTION=block (app.core.budget).
 """
 
 import json
@@ -35,8 +38,10 @@ from sse_starlette.sse import EventSourceResponse
 from app.api.deps import CurrentPrincipal, DbSession, SettingsDep, rate_limit
 from app.api.routes.search import FiltersIn, RetrieverDep
 from app.core.audit import audit
+from app.core.budget import check_budget
 from app.core.config import Settings, get_settings
 from app.core.errors import NotFoundError, request_id_var
+from app.core.metrics import COST_USD
 from app.db.access import Principal, can_read
 from app.db.models import Conversation, Document, Message, MessageRole, QueryLog
 from app.db.session import get_async_sessionmaker
@@ -49,6 +54,7 @@ from app.generation.claude import (
 from app.generation.conversation import ConversationHelper
 from app.generation.prompts import HistoryMessage
 from app.generation.service import AnswerOutcome, AnswerRun
+from app.generation.simulated import SimulatedAnswerGenerator
 
 log = structlog.get_logger(__name__)
 
@@ -63,7 +69,17 @@ def _claude_generator() -> ClaudeAnswerGenerator:
     return ClaudeAnswerGenerator(create_client(settings), settings)
 
 
+@lru_cache
+def _simulated_generator() -> SimulatedAnswerGenerator:
+    settings = get_settings()
+    return SimulatedAnswerGenerator(
+        settings.simulated_first_token_ms, settings.simulated_tokens_per_second
+    )
+
+
 def get_answer_generator() -> AnswerGenerator:
+    if get_settings().llm_provider == "simulated":
+        return _simulated_generator()
     return _claude_generator()
 
 
@@ -74,6 +90,8 @@ def _conversation_helper() -> ConversationHelper:
 
 
 def get_conversation_helper() -> ConversationHelper | None:
+    if get_settings().llm_provider == "simulated":
+        return None  # follow-ups are searched as asked; no summaries
     return _conversation_helper()
 
 
@@ -278,6 +296,9 @@ async def ask(
     """Answer a question from the user's documents, streamed as Server-Sent Events:
     `sources`, then `delta` / `citation` (repeated), then `done` (or `error`)."""
     conversation = await _own_conversation(db, principal, conversation_id)
+    await check_budget(
+        db, settings, tenant_id=principal.tenant_id, user_id=principal.user_id, request=request
+    )
     earlier = list(
         await db.scalars(
             select(Message)
@@ -318,6 +339,7 @@ async def ask(
     tenant_id, user_id = principal.tenant_id, principal.user_id
 
     async def save() -> None:
+        run.outcome.record_metrics()
         await _save_answer(
             sessions, run.outcome, message_id, conversation_id, tenant_id=tenant_id, user_id=user_id
         )
@@ -463,4 +485,5 @@ async def _update_summary(
             .where(QueryLog.message_id == message_id)
             .values(cost_usd=QueryLog.cost_usd + result.usage.cost_usd)
         )
+    COST_USD.labels("helper").inc(result.usage.cost_usd)
     log.info("summary.updated", conversation_id=str(conversation_id), folded=len(fold))

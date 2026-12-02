@@ -17,7 +17,8 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 | 7 Conversations, follow-ups, error handling | Done |
 | 8 React frontend | Done (end-to-end tests run against a mocked API; not yet tried against a live backend with Claude) |
 | 9 Evaluation dataset and harness | Built: 68-document corpus, 197 labelled questions, retrieval and end-to-end answer harness with LLM judges. **Not yet run on the full corpus** (needs the stack running and an Anthropic key); dataset awaiting human review |
-| 10 to 12 | Not started (11 is local packaging, not cloud deployment) |
+| 10 Observability, performance and cost | Built: OpenTelemetry traces, Prometheus metrics, Grafana dashboard and alerts, per-question cost with a usage report and daily budget alarm, query-embedding cache, sized connection pool, Locust load test. **Load test not yet run** (the stack needs more memory than this laptop has) |
+| 11 to 12 | Not started (11 is local packaging, not cloud deployment) |
 
 ## Quick start
 
@@ -221,7 +222,7 @@ Create an organisation on the sign-up page, upload documents in **Library**, the
 - **SSE:** read from `fetch()` rather than `EventSource`, because the request needs a bearer token and a POST body. The parser handles events split across network chunks, CRLF line endings and keep-alive comments. The Vite proxy passes events through as they arrive (checked: events sent 0.7 s apart arrive 0.7 s apart).
 - **New endpoint:** `GET /directory` lists the active users and groups of the caller's own organisation (IDs and names only), so owners who are editors can choose whom to share with. Listing users was admin-only before.
 
-Not included yet: the evaluation dashboard (it needs the Phase 9 `eval_runs` data); limiting a question to chosen documents (the API supports it, the UI doesn't yet); and serving the built app from Docker (Phase 11, nginx).
+Not included yet: limiting a question to chosen documents (the API supports it, the UI doesn't yet); and serving the built app from Docker (Phase 11, nginx).
 
 ### Frontend tests
 
@@ -260,3 +261,18 @@ Details, commands and metric definitions: [eval/README.md](eval/README.md).
 ### Results
 
 Not yet measured on this corpus. The Phase 3 numbers above come from the 4-document sample. Next: start the stack, `load_corpus --manifest` (about 2,500 pages through local bge-m3; expect an hour or more on this laptop, much less with `EMBEDDING_PROVIDER=voyage`), run the retrieval evaluation (free), then the answer evaluation on the test split with an Anthropic key. The cost estimate is printed before anything is spent.
+
+## Observability, performance and cost (Phase 10)
+
+Details: [docs/performance.md](docs/performance.md).
+
+- **Tracing (OpenTelemetry):** one trace per request, with a span for each stage: `rewrite`, `retrieve` → `search` → `keyword` / `embed_query` / `vector` (concurrent), `fuse`, `hydrate`, `rerank`, then `generate` (tokens, cost, first-token time). Exported to Jaeger with `docker compose --profile observability up` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318`. Log lines carry the `trace_id`; an incoming `traceparent` is continued.
+- **Metrics (Prometheus, `GET /metrics`):** request counts and durations by route template, retrieval and answer stage latencies, answers by outcome, tokens by model and kind, cost by component, degraded modes, query-cache hits and budget alarms. Token-protected with `METRICS_TOKEN`; off in production without one.
+- **Dashboard and alerts:** a provisioned Grafana dashboard (latency p50/p95, slowest routes, stage breakdown, errors, spend, tokens, degradation) and Prometheus alert rules (errors, slow first token, slow retrieval, degradation, spend).
+- **Cost:** every question's cost (answer, follow-up rewriting, summaries, hosted reranking) is in the query log. **Admin → Usage** shows spend per day (chart and table), per person and per model, cost per question (mean, p95), prompt-cache share and response times per stage. `DAILY_BUDGET_USD` raises an alarm per organisation per UTC day; `BUDGET_ACTION=block` refuses questions until the next day.
+- **Performance:** an in-memory query-embedding cache (a repeated question skips the embedding call), a database pool sized for hybrid search (one search holds up to three connections), and a documented `ef_search` sweep. Concurrent keyword and vector search, sources streamed before generation, and prompt caching were already in place.
+- **Load test:** `backend/loadtest/locustfile.py` (20 users asking, following up, searching and browsing; time to sources, first token and complete answer). `LLM_PROVIDER=simulated` replaces Claude with a free stand-in that has Claude-like timing, so the run measures this system without API spend.
+
+### Results
+
+Not yet measured. The stack needs about 8 GB of free memory and this laptop has 6 GB in total, so the load test has to run on a larger machine or with hosted embeddings and reranking. The tooling has been checked with tests and a short smoke run (see docs/performance.md).

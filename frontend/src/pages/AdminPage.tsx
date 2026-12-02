@@ -3,9 +3,10 @@ import { useState, type ReactNode } from "react";
 import { Badge, Button, ErrorNote, formatDate, formatUsd, inputClass, Spinner } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import type { AuditOut, EvalRun, GroupOut, IngestionReport, Role, UserOut } from "../lib/types";
+import { SpendChart } from "../components/SpendChart";
+import type { AuditOut, EvalRun, GroupOut, IngestionReport, Role, UsageReport, UserOut } from "../lib/types";
 
-const TABS = ["Users", "Groups", "Ingestion", "Evaluation", "Audit log"] as const;
+const TABS = ["Users", "Groups", "Usage", "Ingestion", "Evaluation", "Audit log"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AdminPage() {
@@ -30,6 +31,7 @@ export default function AdminPage() {
       <div role="tabpanel">
         {tab === "Users" && <Users />}
         {tab === "Groups" && <Groups />}
+        {tab === "Usage" && <Usage />}
         {tab === "Ingestion" && <Ingestion />}
         {tab === "Evaluation" && <Evaluation />}
         {tab === "Audit log" && <Audit />}
@@ -468,6 +470,202 @@ function Evaluation() {
         )}
       </Panel>
       <p className="text-xs text-muted">Headline numbers only. Failure analysis and per-question results are in the report files under eval/reports/.</p>
+    </>
+  );
+}
+
+const STAGE_NAMES: Record<string, string> = {
+  total: "Complete answer",
+  first_token: "First answer text",
+  retrieval: "Search (incl. rerank)",
+  rerank: "Rerank",
+  rewrite: "Follow-up rewriting",
+  generation: "Writing the answer",
+};
+
+const ms = (v: number | null) => (v === null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`);
+
+function Usage() {
+  const [days, setDays] = useState(30);
+  const [showTable, setShowTable] = useState(false);
+  const report = useQuery({
+    queryKey: ["admin-usage", days],
+    queryFn: () => api.get<UsageReport>(`/admin/usage?days=${days}`),
+    refetchInterval: 30_000,
+  });
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Period">
+        {[7, 30, 90].map((n) => (
+          <Button key={n} variant={n === days ? "primary" : "secondary"} onClick={() => setDays(n)} aria-pressed={n === days}>
+            Last {n} days
+          </Button>
+        ))}
+        <span className="text-xs text-muted">UTC days, including today</span>
+      </div>
+      {report.isPending ? (
+        <Spinner />
+      ) : report.error ? (
+        <ErrorNote error={report.error} />
+      ) : (
+        <UsageBody r={report.data} showTable={showTable} setShowTable={setShowTable} />
+      )}
+    </>
+  );
+}
+
+function UsageBody({ r, showTable, setShowTable }: { r: UsageReport; showTable: boolean; setShowTable: (v: boolean) => void }) {
+  const budget = r.daily_budget_usd;
+  return (
+    <>
+      {r.budget_exceeded && (
+        <p role="alert" className="mb-4 rounded-md border border-warn bg-warn-soft px-3 py-2 text-sm text-warn">
+          ⚠ Over today&apos;s budget: {formatUsd(r.today_cost_usd)} of {formatUsd(budget)}.{" "}
+          {r.budget_action === "block" ? "New questions are refused until tomorrow (UTC)." : "Questions are still answered (BUDGET_ACTION=alert)."}
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Questions" value={r.questions.toLocaleString()} />
+        <Stat label="Spend" value={formatUsd(r.cost_usd)} note="answers, rewriting, summaries, reranking" />
+        <Stat
+          label="Per question"
+          value={formatUsd(r.cost_per_question_usd)}
+          note={r.p95_cost_per_question_usd !== null ? `p95 ${formatUsd(r.p95_cost_per_question_usd)}` : undefined}
+        />
+        <Stat
+          label="Today"
+          value={formatUsd(r.today_cost_usd)}
+          note={budget !== null ? `of ${formatUsd(budget)} daily budget (${r.budget_action})` : "no daily budget set"}
+        />
+      </div>
+
+      <div className="mt-6">
+        <Panel title="Spend per day">
+          {r.questions === 0 ? (
+            <p className="text-sm text-muted">No questions in this period.</p>
+          ) : (
+            <>
+              <SpendChart days={r.daily} budget={budget} />
+              <button type="button" className="mt-2 text-xs text-accent hover:underline" onClick={() => setShowTable(!showTable)} aria-expanded={showTable}>
+                {showTable ? "Hide table" : "Show as table"}
+              </button>
+              {showTable && (
+                <div className="mt-2 max-h-72 overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-xs text-muted">
+                      <tr>
+                        <th className="px-2 py-1 font-medium">Day</th>
+                        <th className="px-2 py-1 text-right font-medium">Questions</th>
+                        <th className="px-2 py-1 text-right font-medium">Spend</th>
+                        <th className="px-2 py-1 text-right font-medium">Not found</th>
+                        <th className="px-2 py-1 text-right font-medium">Failed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...r.daily].reverse().map((d) => (
+                        <tr key={d.date} className="border-t border-line">
+                          <td className="px-2 py-1">{d.date}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{d.questions}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{formatUsd(d.cost_usd)}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{d.not_found}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{d.errors}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-6 grid gap-6 md:grid-cols-2">
+        <Panel title="Response times">
+          {r.latency.length === 0 ? (
+            <p className="text-sm text-muted">No completed answers yet.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="py-1 font-medium">Stage</th>
+                  <th className="py-1 text-right font-medium">Median</th>
+                  <th className="py-1 text-right font-medium">p95</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.latency.map((l) => (
+                  <tr key={l.stage} className="border-t border-line">
+                    <td className="py-1">{STAGE_NAMES[l.stage] ?? l.stage}</td>
+                    <td className="py-1 text-right tabular-nums">{ms(l.p50_ms)}</td>
+                    <td className="py-1 text-right tabular-nums">{ms(l.p95_ms)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {r.cache_read_share !== null && (
+            <p className="mt-3 text-xs text-muted">{pct(r.cache_read_share)} of input tokens were read from the prompt cache.</p>
+          )}
+        </Panel>
+        <Panel title="By model">
+          {r.models.length === 0 ? (
+            <p className="text-sm text-muted">No model calls yet.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="py-1 font-medium">Model</th>
+                  <th className="py-1 text-right font-medium">Answers</th>
+                  <th className="py-1 text-right font-medium">Tokens in / out</th>
+                  <th className="py-1 text-right font-medium">Spend</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.models.map((m) => (
+                  <tr key={m.model} className="border-t border-line">
+                    <td className="py-1 font-mono text-xs">{m.model}</td>
+                    <td className="py-1 text-right tabular-nums">{m.questions}</td>
+                    <td className="py-1 text-right tabular-nums">
+                      {m.input_tokens.toLocaleString()} / {m.output_tokens.toLocaleString()}
+                    </td>
+                    <td className="py-1 text-right tabular-nums">{formatUsd(m.cost_usd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-6">
+        <Panel title="By person">
+          {r.users.length === 0 ? (
+            <p className="text-sm text-muted">Nobody has asked anything in this period.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="py-1 font-medium">Person</th>
+                  <th className="py-1 text-right font-medium">Questions</th>
+                  <th className="py-1 text-right font-medium">Spend</th>
+                  <th className="py-1 text-right font-medium">Last asked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.users.map((u) => (
+                  <tr key={u.user_id} className="border-t border-line">
+                    <td className="py-1">{u.email ?? <span className="text-muted">deleted user</span>}</td>
+                    <td className="py-1 text-right tabular-nums">{u.questions}</td>
+                    <td className="py-1 text-right tabular-nums">{formatUsd(u.cost_usd)}</td>
+                    <td className="py-1 text-right">{formatDate(u.last_asked)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+      </div>
     </>
   );
 }

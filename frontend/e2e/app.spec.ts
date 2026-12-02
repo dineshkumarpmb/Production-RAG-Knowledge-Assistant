@@ -113,3 +113,16 @@ test("admins see evaluation runs on the admin page", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "hybrid+rerank" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "90.0%" }).first()).toBeVisible();
 });
+
+test("admin sees spend per day, response times and the budget alarm", async ({ page }) => {
+  await mockApi(page, { role: "admin" });
+  await signIn(page);
+  await page.getByRole("link", { name: "Admin" }).click();
+  await page.getByRole("tab", { name: "Usage" }).click();
+  await expect(page.getByRole("alert")).toContainText("Over today");
+  await expect(page.getByRole("img", { name: "Spend per day" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Complete answer" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "9.1 s" })).toBeVisible();
+  await page.getByRole("button", { name: "Show as table" }).click();
+  await expect(page.getByRole("cell", { name: "alice@example.com" })).toBeVisible();
+});
