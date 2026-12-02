@@ -14,20 +14,24 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
-from app.api.routes.chat import get_answer_generator
+from app.api.routes.chat import get_answer_generator, get_conversation_helper
 from app.api.routes.search import get_retriever
 from app.core.config import Settings, get_settings
+from app.core.ratelimit import MemoryRateLimiter, get_rate_limiter
+from app.db.access import RlsContext, rls_session_info
 from app.db.base import Base
 from app.db.models import EMBEDDING_DIM, Role, Tenant, User
 from app.db.session import get_async_sessionmaker, get_db, sync_url
 from app.embeddings import EmbeddingError, EmbeddingResult
 from app.generation.citations import CitationResolver
 from app.generation.claude import LLMError
+from app.generation.conversation import HelperResult
+from app.generation.prompts import HistoryMessage
 from app.generation.types import (
     CitationAdded,
     Completed,
@@ -35,6 +39,7 @@ from app.generation.types import (
     Span,
     TextDelta,
     Usage,
+    UsageUpdate,
 )
 from app.ingestion.pipeline import ingest_document
 from app.main import create_app
@@ -76,8 +81,8 @@ def postgres_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str | Non
         conn.execute(text("CREATE SCHEMA public"))
     engine.dispose()
 
-    previous = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+    previous = os.environ.get("MIGRATION_DATABASE_URL")
+    os.environ["MIGRATION_DATABASE_URL"] = TEST_DATABASE_URL
     get_settings.cache_clear()
     try:
         config = Config(str(BACKEND_DIR / "alembic.ini"))
@@ -86,11 +91,18 @@ def postgres_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str | Non
         command.upgrade(config, "head")
     finally:
         if previous is None:
-            os.environ.pop("DATABASE_URL", None)
+            os.environ.pop("MIGRATION_DATABASE_URL", None)
         else:
-            os.environ["DATABASE_URL"] = previous
+            os.environ["MIGRATION_DATABASE_URL"] = previous
         get_settings.cache_clear()
     yield TEST_DATABASE_URL
+
+
+def app_role_url(owner_url: str) -> str:
+    """The same database as the unprivileged `rag_app` role, so row-level security applies."""
+    password = Settings(_env_file=None).app_db_password.get_secret_value()  # type: ignore[call-arg]
+    url = make_url(owner_url).set(username="rag_app", password=password)
+    return url.render_as_string(hide_password=False)
 
 
 @pytest.fixture
@@ -100,7 +112,12 @@ def settings(tmp_path: Path, postgres_url: str | None) -> Settings:
         env="test",
         log_json=False,
         log_level="WARNING",
-        database_url=postgres_url or f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}",
+        database_url=(
+            app_role_url(postgres_url)
+            if postgres_url
+            else f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
+        ),
+        migration_database_url=postgres_url,
         storage_dir=tmp_path / "storage",
         max_upload_bytes=1024 * 1024,
     )
@@ -113,14 +130,17 @@ def storage(settings: Settings) -> LocalStorage:
 
 @pytest.fixture
 def sync_sessions(settings: Settings, postgres_url: str | None) -> Iterator[sessionmaker[Session]]:
+    """Sessions like the ingestion worker's: the app role with system RLS scope."""
     engine = create_engine(sync_url(settings.database_url))
     if postgres_url:
+        owner = create_engine(sync_url(postgres_url))
         tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
-        with engine.begin() as conn:
+        with owner.begin() as conn:
             conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        owner.dispose()
     else:
         Base.metadata.create_all(engine)
-    yield sessionmaker(engine, expire_on_commit=False)
+    yield sessionmaker(engine, expire_on_commit=False, info=rls_session_info(RlsContext.system()))
     engine.dispose()
 
 
@@ -259,14 +279,24 @@ class FakeAnswerGenerator:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, list[ContextBlock]]] = []
-        self.error: LLMError | None = None
+        self.histories: list[tuple[list[HistoryMessage], str | None]] = []
+        self.error: Exception | None = None
+        self.hang = False  # stop after the first delta until cancelled (client disconnects)
 
     async def stream(
-        self, question: str, blocks: Sequence[ContextBlock]
+        self,
+        question: str,
+        blocks: Sequence[ContextBlock],
+        history: Sequence[HistoryMessage] = (),
+        summary: str | None = None,
     ) -> AsyncIterator[GenerationEvent]:
         self.calls.append((question, list(blocks)))
+        self.histories.append((list(history), summary))
+        yield UsageUpdate(Usage(input_tokens=1200, cost_usd=0.0048), self.model)
         lead = "According to the policy, "
         yield TextDelta(lead)
+        if self.hang:
+            await asyncio.Event().wait()
         if self.error is not None:
             raise self.error
         cited = blocks[0].segments[0].text
@@ -293,6 +323,37 @@ class FakeAnswerGenerator:
         )
 
 
+class FakeConversationHelper:
+    """Rewrites a follow-up as "<question> (about: <first earlier user message>)"."""
+
+    model = "fake-haiku"
+
+    def __init__(self) -> None:
+        self.rewrites: list[tuple[str, list[HistoryMessage]]] = []
+        self.summaries: list[tuple[str | None, list[HistoryMessage]]] = []
+        self.error: LLMError | None = None
+
+    async def rewrite(self, question: str, history: Sequence[HistoryMessage]) -> HelperResult:
+        self.rewrites.append((question, list(history)))
+        if self.error:
+            raise self.error
+        topic = next((m.text for m in history if m.role == "user"), "")
+        return HelperResult(
+            f"{question} (about: {topic})", Usage(input_tokens=90, cost_usd=0.00001)
+        )
+
+    async def summarize(
+        self, previous: str | None, messages: Sequence[HistoryMessage]
+    ) -> HelperResult:
+        self.summaries.append((previous, list(messages)))
+        return HelperResult(f"Summary of {len(messages)} messages", Usage(cost_usd=0.00002))
+
+
+@pytest.fixture
+def conversation_helper() -> FakeConversationHelper:
+    return FakeConversationHelper()
+
+
 @pytest.fixture
 def answer_generator() -> FakeAnswerGenerator:
     return FakeAnswerGenerator()
@@ -317,6 +378,8 @@ def app(
     reranker: FakeReranker,
     retrieval_config: RetrievalConfig,
     answer_generator: FakeAnswerGenerator,
+    conversation_helper: FakeConversationHelper,
+    rate_limiter: MemoryRateLimiter,
     async_sessions: async_sessionmaker[AsyncSession],
 ) -> FastAPI:
     """The API with test doubles. Tests may change `app.dependency_overrides` at any time."""
@@ -346,9 +409,16 @@ def app(
             get_current_user: _user,
             get_retriever: lambda: retriever,
             get_answer_generator: lambda: answer_generator,
+            get_conversation_helper: lambda: conversation_helper,
+            get_rate_limiter: lambda: rate_limiter,
         }
     )
     return application
+
+
+@pytest.fixture
+def rate_limiter() -> MemoryRateLimiter:
+    return MemoryRateLimiter()
 
 
 @pytest.fixture

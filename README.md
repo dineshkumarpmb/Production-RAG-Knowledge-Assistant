@@ -7,13 +7,16 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 
 | Phase | State |
 |-------|-------|
-| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic. CI, frontend and eval corpus still to do |
+| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic, frontend. CI and eval corpus still to do |
 | 1 Ingestion and metadata | Done |
 | 2 Chunking, embeddings, duplicate detection | Done |
 | 3 Hybrid retrieval | Done (first eval run on local bge-m3: see results below) |
 | 4 Reranking and context assembly | Done |
 | 5 Grounded answers with citations, streaming | Done (live Claude calls untested: no API key on this machine) |
-| 6 to 12 | Not started (11 is local packaging, not cloud deployment) |
+| 6 Authentication, permissions, security | Done |
+| 7 Conversations, follow-ups, error handling | Done |
+| 8 React frontend | Done (end-to-end tests run against a mocked API; not yet tried against a live backend with Claude) |
+| 9 to 12 | Not started (11 is local packaging, not cloud deployment) |
 
 ## Quick start
 
@@ -37,7 +40,7 @@ curl -H "Content-Type: application/json" -d '{"query": "hotel limit in Paris"}' 
 curl -H "Content-Type: application/json" -d '{"query": "SEC-4471"}'      http://localhost:8000/admin/search/debug                    # keyword, vector and fused rankings
 ```
 
-Until authentication lands in Phase 6, every request acts as one dev user (`dev@example.com`). This is disabled when `ENV=prod`.
+Every endpoint except `/healthz`, `/readyz` and `/auth/*` needs a bearer token. Create an organisation with `POST /auth/register` (its first user becomes the admin), then sign in with `POST /auth/login` (form fields `username` = email, `password`) and send `Authorization: Bearer <access_token>`. The interactive docs at `/docs` have an Authorize button for this flow.
 
 ## Development
 
@@ -138,3 +141,104 @@ curl http://localhost:8000/chat/$CID                    # stored messages with c
 - **Cost:** computed from `usage`, including cache reads and writes. When a fallback ran, each attempt in `usage.iterations` is priced at its own model's rates. Prices live in `app/generation/pricing.py` (Opus 5.5: $4 / $20 per million input / output tokens, $0.20 for cache reads) and can be overridden with `LLM_PRICES`.
 - **Stored:** the user and assistant messages (the assistant message with its citations, cited spans and metadata), and a `query_logs` row per question with retrieved and context chunk IDs, per-stage latency, tokens, cost, model, stop reason and any error.
 - **Tests:** the SDK stream is replayed with fake events (cited answer, mid-stream fallback, refusal, truncation, each error class), the SSE contract is tested through the API, and chat runs end to end on Postgres with real retrieval. `tests/live/` calls the real API: a cited answer, prompt-cache reuse, "not found" for an unrelated question, and an injected instruction inside a document being ignored. These tests are skipped unless `ANTHROPIC_API_KEY` is set.
+
+## Authentication, permissions and security (Phase 6)
+
+- **Accounts:** `POST /auth/register` creates an organisation and its admin (disable with `ALLOW_REGISTRATION=false`). Admins create users (`viewer`, `editor`, `admin`) and groups under `/admin`. Passwords are hashed with argon2id, and a login attempt takes the same time whether or not the email exists.
+- **Tokens:** access tokens are HS256 JWTs valid for 15 minutes, with the algorithm pinned and the token type checked. Refresh tokens are random, stored only as SHA-256 hashes and rotated on every use; replaying a rotated token revokes the whole session family. Role and active status are read from the database on every request, so demoting or deactivating a user takes effect immediately and also revokes their refresh tokens. The server refuses to start with `ENV=prod` and the development `JWT_SECRET`.
+- **Roles:** viewers read and ask questions; editors also upload; admins also manage users, groups and the audit log. Admins get **no** extra read access to documents.
+- **Sharing:** documents start private to the uploader. The owner (or an admin) can share with a user or group (`read` or `write`) via `POST /documents/{id}/access`, or with the whole organisation via `PATCH /documents/{id}` `{"visibility": "tenant"}`. `write` allows reprocessing and resolving duplicates; deleting and sharing stay with the owner. Anything a user cannot read answers **404**, so document IDs reveal nothing.
+- **Two independent layers enforce reads:**
+  1. Every query applies one rule (`app/db/access.py`): search, retrieval, chat, document pages and chunks, and file download.
+  2. **Postgres row-level security** on `documents`, `document_pages` and `chunks`. The app connects as `rag_app` (not a superuser, no `BYPASSRLS`; superusers always bypass RLS), and each database session carries the user's scope in transaction-local settings. A session without a scope sees no rows. The ingestion worker uses an explicit `system` scope; admin reports and duplicate checks use a `tenant` scope.
+- **Chat history:** citations and sources pointing at documents the user can no longer read (unshared or deleted) are replaced by a placeholder when history is loaded.
+- **Web hardening:** per-user rate limits in Redis (chat 20/min, search 60/min, uploads 30/min, sign-in 10/min per email and IP; returns 429 with `Retry-After`). CORS is limited to `CORS_ORIGINS`. Security headers are set on every response (`nosniff`, `DENY` framing, no-referrer, a `default-src 'none'` CSP and `no-store` on API responses).
+- **Audit log** (`GET /admin/audit`): sign-ins and failed sign-ins, refresh-token reuse, registration, uploads, downloads, sharing, visibility changes, deletions, replacements, user and group changes, and chat questions, each with user, target and client IP.
+- **Upload safety** (from Phase 1): extension plus magic-byte checks, size limits, rejection of DOCX files with macros and of zip bombs, and safe file names. Uploaded content is never executed. ClamAV scanning is not included.
+
+### Permissions matrix (zero leaks)
+
+`tests/postgres/test_permissions_matrix.py` uploads one document per sharing mode, then checks six users across **ten channels**: document list, single document, pages, chunks, file download, keyword, vector and hybrid search, `/retrieve`, and chat sources. It runs through the API on Postgres with row-level security active. Every user must see exactly the ticked documents on every channel; an extra one fails the test as a leak, and a missing one fails it as broken sharing.
+
+| User | private | group | user | tenant | other-org |
+|---|:---:|:---:|:---:|:---:|:---:|
+| alice (owner) | ✅ | ✅ | ✅ | ✅ | — |
+| bob (Finance) | — | ✅ | — | ✅ | — |
+| carol (shared) | — | — | ✅ | ✅ | — |
+| dave (colleague) | — | — | — | ✅ | — |
+| admin (Acme) | — | — | — | ✅ | — |
+| eve (other org) | — | — | — | — | ✅ |
+
+The documents are: *private* (Alice only), *group* (shared with Finance), *user* (shared with Carol), *tenant* (visible to everyone at Acme) and *other-org* (another organisation's tenant-wide document).
+
+The other security tests:
+- `tests/postgres/test_rls.py`: raw `SELECT`s with no application filter show each user exactly their rows; no scope means no rows; writes into another tenant are rejected; scopes don't leak between pooled connections.
+- `tests/integration/test_sharing.py`: every document route answers 404 to outsiders, including another organisation's admin and the own organisation's admin; admin APIs are confined to their own organisation.
+- `tests/integration/test_auth.py`: forged, expired, unsigned and wrong-type tokens; refresh reuse; rate limits; immediate role changes.
+- `tests/unit/test_generation.py`: text from a poisoned document stays inside a document block and never reaches the system prompt. The live Claude tests check that the model ignores such text.
+
+## Conversations, follow-up questions and error handling (Phase 7)
+
+- **Follow-up questions:** before retrieval, a cheaper model (`claude-haiku-5-5`, set with `LLM_HELPER_MODEL`) rewrites the latest question into a standalone search query using the recent turns. For example, "what about contractors?" after a question on hotel limits becomes "hotel limit for contractors". The first question in a chat is used as is, at no cost. The rewritten query is sent in the `sources` event and stored in `query_logs.rewritten_query` next to the original. If rewriting fails, retrieval uses the question as asked and the response reports `degraded: ["rewrite_unavailable"]`.
+- **What the answer model sees:** the user's original question, the most recent messages as plain text (`CHAT_HISTORY_MESSAGES`, default 6, each capped at `CHAT_HISTORY_MAX_CHARS`), and a running summary of older turns. The system prompt tells it to use earlier turns only to understand the question and to take facts only from the passages attached now.
+- **Running summary:** once more than `CHAT_SUMMARY_AFTER_MESSAGES` (10) messages are unsummarised, the older ones are folded into `conversations.summary` by the helper model. This happens after the answer has been sent, so it adds no latency, and its cost is added to that turn's query log.
+- **Conversations:** create, list, get, rename (`PATCH /chat/{id}`) and delete (`DELETE /chat/{id}`). Query logs of deleted chats are kept but unlinked, for cost and quality reporting.
+- **Error handling:**
+
+| Failure | Behaviour |
+|---|---|
+| Claude rate limit, server error or timeout | The SDK retries twice, then the stream ends with a typed `error` event; partial text is kept and marked |
+| Embedding model or reranker down | Keyword-only search or no reranking; `degraded` says which |
+| Query rewriting fails | The question is searched as asked; `degraded: ["rewrite_unavailable"]` |
+| Nothing relevant found | "Not found in your documents", with no LLM call |
+| Refusal | Server-side fallback model, otherwise a short refusal message |
+| Ingestion fails | Document `failed` with the reason; `POST /documents/{id}/reprocess` retries |
+| Client disconnects mid-answer | The upstream Claude stream is cancelled (no more tokens billed); the partial answer and the tokens used so far are still saved, marked `cancelled` |
+| Unexpected bug while streaming | An `internal_error` event, and the partial answer is still saved |
+
+- **Request IDs:** every response has `X-Request-ID`. The same ID is in the logs, in the `done` and `error` events, and in `query_logs.request_id`, so one failed answer can be traced end to end.
+
+## Web app (Phase 8)
+
+```bash
+docker compose up -d          # the API on :8000 (or run uvicorn yourself)
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173 ; /api/* is proxied to the API
+```
+
+Create an organisation on the sign-up page, upload documents in **Library**, then ask in **Chat**. Set `API_URL` if the API is not on `localhost:8000`.
+
+- **Stack:** React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, react-pdf (pdf.js). Light and dark themes follow the OS.
+- **Chat:** conversations in a sidebar (new, rename, delete). Answers stream in as they are written. **Stop** cancels the answer; the server keeps the partial one, marked as stopped. Numbered citation chips sit after the sentences they support. Hovering a chip shows the document, page, heading and quoted text, and clicking it opens the source. Citations to documents the user can no longer read show as a lock.
+- **Answer states:** "not found in your documents"; a partial answer plus **Try again** after a model error; cut off at the length limit; refusal; fallback model; degraded retrieval (keyword only, no rerank, follow-up not rewritten); and a **partially grounded** warning when less than half of a long answer is cited.
+- **Details drawer** for each answer: the rewritten search query, the passages sent to the model with their scores, model, stop reason, tokens (including cache reads), cost, citation coverage, latency per stage (rewrite, retrieval, first token, generation, total) and the request ID for tracing.
+- **Source viewer:** PDFs open at the cited page with the cited text highlighted in the text layer. DOCX, TXT and Markdown show the parsed page text with the quote highlighted; approximate pages are labelled as such. The original file can be downloaded.
+- **Library:** drag-and-drop upload (several files at once); status badges that update on their own until a document is ready; failure reasons with **Retry**; "mostly scanned" warnings; a near-duplicate prompt (**Replace old** / **Keep both**); a sharing dialog (whole organisation, or a person or group with read or reprocess rights); delete. Viewers don't see the upload area.
+- **Admin:** users (add, change role, deactivate), groups and members, the ingestion report (documents, pages, chunks, duplicates, embedding cost) and the audit log with an action filter.
+- **Sign-in:** access and refresh tokens are kept in `localStorage`, so reloads and other tabs stay signed in. The access token is refreshed a minute before it expires, and once more on any 401. The server revokes the whole session when a rotated refresh token is reused, so tabs take turns to refresh (using a Web Lock) and pick up each other's new tokens. Signing out in one tab signs out all of them. The trade-off is that any script on the page could read the tokens, so the app never renders document text as HTML. The one exception is the PDF highlighter, which hands HTML to pdf.js; it escapes every text item, and a unit test checks this.
+- **SSE:** read from `fetch()` rather than `EventSource`, because the request needs a bearer token and a POST body. The parser handles events split across network chunks, CRLF line endings and keep-alive comments. The Vite proxy passes events through as they arrive (checked: events sent 0.7 s apart arrive 0.7 s apart).
+- **New endpoint:** `GET /directory` lists the active users and groups of the caller's own organisation (IDs and names only), so owners who are editors can choose whom to share with. Listing users was admin-only before.
+
+Not included yet: the evaluation dashboard (it needs the Phase 9 `eval_runs` data); limiting a question to chosen documents (the API supports it, the UI doesn't yet); and serving the built app from Docker (Phase 11, nginx).
+
+### Frontend tests
+
+```bash
+cd frontend
+npm run typecheck
+npm test                          # Vitest: SSE parser, answer and citation logic, highlighting (16 tests)
+npx playwright install chromium   # once
+npm run e2e                       # Playwright: 5 end-to-end flows against a mocked API
+```
+
+The Playwright tests replace the API with an in-memory mock (`e2e/mock-api.ts`) that returns the same shapes as the backend, so they need no database, models or Claude key. They cover:
+- a signed-out visitor sent to sign in, and a wrong password;
+- upload → status turns ready → ask → streamed, cited answer → tooltip → details drawer → click the citation → the PDF opens at page 2 with the quote highlighted → back to the chat;
+- the "not found" answer;
+- a model error with a partial answer, then **Try again**;
+- a viewer, who sees no upload area and no admin link.
+
+The backend's own tests cover the server side of each call.
+
+On Windows, run `npm test` from a path with an upper-case drive letter (`D:\...`, not `d:\...`). Otherwise Vitest loads itself twice and every suite fails with "Cannot read properties of undefined (reading 'config')".
