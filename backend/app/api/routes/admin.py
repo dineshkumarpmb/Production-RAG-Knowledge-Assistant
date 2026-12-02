@@ -99,6 +99,7 @@ async def _tenant_group(db: DbSession, admin: Principal, group_id: uuid.UUID) ->
 async def create_user(
     body: UserCreate, request: Request, db: DbSession, admin: AdminPrincipal
 ) -> UserOut:
+    """Add a user to the admin's organisation with a role."""
     user = User(
         tenant_id=admin.tenant_id,
         email=body.email.lower(),
@@ -128,6 +129,7 @@ async def create_user(
 
 @router.get("/users")
 async def list_users(db: DbSession, admin: AdminPrincipal) -> list[UserOut]:
+    """Users of the admin's organisation, with their groups."""
     users = list(
         await db.scalars(select(User).where(User.tenant_id == admin.tenant_id).order_by(User.email))
     )
@@ -187,6 +189,7 @@ async def _group_out(db: DbSession, group: Group) -> GroupOut:
 async def create_group(
     body: GroupCreate, request: Request, db: DbSession, admin: AdminPrincipal
 ) -> GroupOut:
+    """Create a group."""
     group = Group(tenant_id=admin.tenant_id, name=body.name.strip())
     db.add(group)
     try:
@@ -210,6 +213,7 @@ async def create_group(
 
 @router.get("/groups")
 async def list_groups(db: DbSession, admin: AdminPrincipal) -> list[GroupOut]:
+    """Groups of the admin's organisation, with their members."""
     groups = await db.scalars(
         select(Group).where(Group.tenant_id == admin.tenant_id).order_by(Group.name)
     )
@@ -220,6 +224,7 @@ async def list_groups(db: DbSession, admin: AdminPrincipal) -> list[GroupOut]:
 async def delete_group(
     group_id: uuid.UUID, request: Request, db: DbSession, admin: AdminPrincipal
 ) -> Response:
+    """Delete a group; documents shared with it are no longer shared with its members."""
     group = await _tenant_group(db, admin, group_id)
     await db.execute(delete(UserGroup).where(UserGroup.group_id == group.id))
     await db.delete(group)
@@ -240,6 +245,7 @@ async def delete_group(
 async def add_member(
     group_id: uuid.UUID, user_id: uuid.UUID, request: Request, db: DbSession, admin: AdminPrincipal
 ) -> GroupOut:
+    """Add a user to a group."""
     group = await _tenant_group(db, admin, group_id)
     user = await _tenant_user(db, admin, user_id)
     if await db.get(UserGroup, (user.id, group.id)) is None:
@@ -262,6 +268,7 @@ async def add_member(
 async def remove_member(
     group_id: uuid.UUID, user_id: uuid.UUID, request: Request, db: DbSession, admin: AdminPrincipal
 ) -> GroupOut:
+    """Remove a user from a group."""
     group = await _tenant_group(db, admin, group_id)
     membership = await db.get(UserGroup, (user_id, group.id))
     if membership is not None:
@@ -291,6 +298,7 @@ async def audit_log(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AuditOut]:
+    """Security-relevant actions in the admin's organisation, newest first."""
     query = select(AuditLog).where(AuditLog.tenant_id == admin.tenant_id)
     if action:
         query = query.where(AuditLog.action == action)

@@ -307,6 +307,7 @@ async def list_documents(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DocumentList:
+    """Documents the caller can read, newest first; filter by `status`."""
     where = [can_read(principal)]
     if status_filter is not None:
         where.append(Document.status == status_filter)
@@ -330,6 +331,7 @@ async def list_documents(
 async def get_document(
     document_id: uuid.UUID, db: DbSession, principal: CurrentPrincipal
 ) -> DocumentOut:
+    """One document's details and processing status."""
     return DocumentOut.model_validate(await _get_visible(db, principal, document_id))
 
 
@@ -519,6 +521,7 @@ async def unshare_document(
     db: DbSession,
     principal: CurrentPrincipal,
 ) -> AccessOut:
+    """Remove one sharing entry (owner and admins)."""
     doc = await _get_visible(db, principal, document_id)
     _require_manage(doc, principal, "change sharing for")
     entry = await db.get(DocumentAcl, entry_id)

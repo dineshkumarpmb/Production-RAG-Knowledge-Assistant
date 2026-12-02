@@ -108,7 +108,9 @@ class AnswerResult:
     degraded: list[str] = field(default_factory=list)
     first_token_ms: float | None = None
     total_ms: float | None = None
-    cost_usd: float = 0.0
+    cost_usd: float = 0.0  # everything below, together
+    llm_cost_usd: float = 0.0  # answer model + follow-up rewriting
+    rerank_cost_usd: float = 0.0  # hosted reranking (0 with the local model)
     judge_cost_usd: float = 0.0
     judge_errors: list[str] = field(default_factory=list)
 
@@ -177,6 +179,8 @@ async def ask(
         first_token_ms=out.timings_ms.get("first_token"),
         total_ms=out.timings_ms.get("total"),
         cost_usd=out.total_cost_usd,
+        llm_cost_usd=round(out.usage.cost_usd + out.helper_usage.cost_usd, 6),
+        rerank_cost_usd=out.retrieval_cost_usd,
     )
     if q.answerable:
         hits = [_covers(c.filename, c.page_start, c.page_end, q.gold) for c in citations]
@@ -281,6 +285,13 @@ def summarise(results: Sequence[AnswerResult]) -> dict[str, Any]:
         "cost_mean_usd": round(statistics.fmean(costs), 6) if costs else None,
         "cost_p95_usd": round(percentile(costs, 95), 6) if costs else None,
         "cost_total_usd": round(sum(costs), 4),
+        # Query embeddings are not itemised: free locally, about $0.000001 a question hosted.
+        "cost_llm_mean_usd": round(statistics.fmean(r.llm_cost_usd for r in results), 6)
+        if results
+        else None,
+        "cost_rerank_mean_usd": round(statistics.fmean(r.rerank_cost_usd for r in results), 6)
+        if results
+        else None,
         "judge_cost_total_usd": round(sum(r.judge_cost_usd for r in results), 4),
         "judge_errors": sum(1 for r in results if r.judge_errors),
     }

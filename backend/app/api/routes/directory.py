@@ -34,6 +34,7 @@ class Directory(BaseModel):
 
 @router.get("/directory")
 async def directory(db: DbSession, principal: CurrentPrincipal) -> Directory:
+    """Active users and groups of the caller's organisation (IDs and names), for sharing."""
     users = await db.execute(
         select(User.id, User.email)
         .where(User.tenant_id == principal.tenant_id, User.is_active.is_(True))

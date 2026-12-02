@@ -15,6 +15,9 @@ Requests run live (`run_live`, bounded concurrency) or through the Message Batch
 Agreement with hand labels (judge reliability):
 
     python -m app.evaluation.judges agreement --run eval/reports/<run>.json --labels labels.jsonl
+
+The agreement is printed and saved next to the run (`<run>-agreement.json`), where
+`python -m app.evaluation.results` picks it up for docs/results.md.
 """
 
 import argparse
@@ -358,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     agree = sub.add_parser("agreement")
     agree.add_argument("--run", type=Path, required=True, help="answers report JSON")
     agree.add_argument("--labels", type=Path, required=True, help="JSONL of {id, verdict}")
+    agree.add_argument("--out", type=Path, help="default: <run>-agreement.json")
     args = parser.parse_args(argv)
 
     run = json.loads(args.run.read_text(encoding="utf-8"))
@@ -370,7 +374,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if bad:
         print(f"Labels need a verdict in {VERDICTS}; check ids {[x.get('id') for x in bad]}")
         return 1
-    print(json.dumps(agreement(run, labels), indent=2))
+    result = {"run": args.run.name, "labels": args.labels.name, **agreement(run, labels)}
+    out = args.out or args.run.with_name(args.run.stem + "-agreement.json")
+    out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps(result, indent=2))
+    print(f"Saved {out}")
     return 0
 
 

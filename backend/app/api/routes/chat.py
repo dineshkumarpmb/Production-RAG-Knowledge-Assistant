@@ -189,6 +189,7 @@ async def _redact_revoked(
 async def create_conversation(
     body: ConversationCreate, db: DbSession, principal: CurrentPrincipal
 ) -> ConversationOut:
+    """Start a conversation."""
     conversation = Conversation(
         tenant_id=principal.tenant_id, user_id=principal.user_id, title=body.title or ""
     )
@@ -205,6 +206,7 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[ConversationOut]:
+    """The caller's conversations, most recently active first."""
     rows = await db.scalars(
         select(Conversation)
         .where(Conversation.user_id == principal.user_id)
@@ -219,6 +221,7 @@ async def list_conversations(
 async def get_conversation(
     conversation_id: uuid.UUID, db: DbSession, principal: CurrentPrincipal
 ) -> ConversationDetail:
+    """A conversation with its messages and their citations."""
     conversation = await _own_conversation(db, principal, conversation_id)
     messages = list(
         await db.scalars(
@@ -240,6 +243,7 @@ async def rename_conversation(
     db: DbSession,
     principal: CurrentPrincipal,
 ) -> ConversationOut:
+    """Rename a conversation."""
     conversation = await _own_conversation(db, principal, conversation_id)
     conversation.title = body.title.strip()
     await db.commit()
