@@ -41,7 +41,11 @@ class RedisRateLimiter:
         bucket = f"ratelimit:{key}:{start}"
         try:
             async with self._redis.pipeline(transaction=True) as pipe:
-                count, _ = await pipe.incr(bucket).expire(bucket, WINDOW_SECONDS + 5).execute()
+                # Queued one at a time, not chained: redis-py 8 types a pipeline command's
+                # return as Awaitable, which has no `.expire`.
+                pipe.incr(bucket)
+                pipe.expire(bucket, WINDOW_SECONDS + 5)
+                count, _ = await pipe.execute()
         except RedisError as exc:
             log.warning("ratelimit.unavailable", error=str(exc))
             return None
