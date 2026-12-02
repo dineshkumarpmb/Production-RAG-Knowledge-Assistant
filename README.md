@@ -7,7 +7,7 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 
 | Phase | State |
 |-------|-------|
-| 0 Foundations | Partial: backend skeleton, Docker Compose, Alembic, frontend, evaluation corpus. CI still to do |
+| 0 Foundations | Done (CI added in Phase 11) |
 | 1 Ingestion and metadata | Done |
 | 2 Chunking, embeddings, duplicate detection | Done |
 | 3 Hybrid retrieval | Done (first eval run on local bge-m3: see results below) |
@@ -18,31 +18,20 @@ See [PLAN.md](PLAN.md) for the full implementation plan. **Everything runs local
 | 8 React frontend | Done (end-to-end tests run against a mocked API; not yet tried against a live backend with Claude) |
 | 9 Evaluation dataset and harness | Built: 68-document corpus, 197 labelled questions, retrieval and end-to-end answer harness with LLM judges. **Not yet run on the full corpus** (needs the stack running and an Anthropic key); dataset awaiting human review |
 | 10 Observability, performance and cost | Built: OpenTelemetry traces, Prometheus metrics, Grafana dashboard and alerts, per-question cost with a usage report and daily budget alarm, query-embedding cache, sized connection pool, Locust load test. **Load test not yet run** (the stack needs more memory than this laptop has) |
-| 11 to 12 | Not started (11 is local packaging, not cloud deployment) |
+| 11 Local packaging, CI, one-command setup | Built: multi-stage non-root images, nginx web container, migrations as a gated one-shot service, helper script and Makefile, demo seed, backup/restore/rollback, hosted and GPU variants, GitHub Actions CI. **Not yet run end to end here or in CI** (no Docker memory on this laptop; no workflow run yet) |
+| 12 Documentation, results report, stretch goals | Not started |
 
 ## Quick start
 
 ```bash
-# Local models by default (bge-m3 + a cross-encoder); the first start downloads about 2.5 GB.
-# Hosted instead: EMBEDDING_PROVIDER=voyage RERANKER_PROVIDER=voyage VOYAGE_API_KEY=...
-docker compose up --build
+cp .env.example .env              # optional: ANTHROPIC_API_KEY to answer questions
+./scripts/rag up                  # or: make up   or: docker compose up -d --build --wait
+./scripts/rag seed --sample       # demo organisation, users and 4 documents
 ```
 
-The API runs at http://localhost:8000 (interactive docs at `/docs`). Postgres is published on host port **5433** (set `POSTGRES_PORT` to change it), so it does not clash with a Postgres already installed on the machine. Then:
+Open **http://localhost:8080** and sign in as `eval-staff@example.com` or `eval-finance@example.com` (the password is in `.demo-password`). The two users see different documents. The first start builds the images and downloads the local models (about 2.5 GB). It needs about 5 GB of free RAM; with less, use `./scripts/rag up --hosted` (Voyage models, needs a key). Setup, demo data, backups, migrations and troubleshooting: **[docs/runbook.md](docs/runbook.md)**.
 
-```bash
-curl -F "file=@handbook.pdf" http://localhost:8000/documents   # 202 + document id
-curl http://localhost:8000/documents/<id>                       # status: queued -> parsing -> embedding -> ready | failed
-curl http://localhost:8000/documents/<id>/pages                 # cleaned text per page, with heading positions
-curl http://localhost:8000/documents/<id>/chunks                # chunks with page ranges and heading paths
-curl -X POST http://localhost:8000/documents/<id>/reprocess     # re-run ingestion (idempotent)
-curl -X DELETE http://localhost:8000/documents/<id>             # delete a document, its chunks and file
-curl http://localhost:8000/admin/ingestion-report               # chunk counts, duplicates, embedding cost
-curl -H "Content-Type: application/json" -d '{"query": "hotel limit in Paris"}'      http://localhost:8000/search                                # hybrid search with page ranges
-curl -H "Content-Type: application/json" -d '{"query": "SEC-4471"}'      http://localhost:8000/admin/search/debug                    # keyword, vector and fused rankings
-```
-
-Every endpoint except `/healthz`, `/readyz` and `/auth/*` needs a bearer token. Create an organisation with `POST /auth/register` (its first user becomes the admin), then sign in with `POST /auth/login` (form fields `username` = email, `password`) and send `Authorization: Bearer <access_token>`. The interactive docs at `/docs` have an Authorize button for this flow.
+The API is at http://localhost:8000 (interactive docs at `/docs`). Every endpoint except `/healthz`, `/readyz` and `/auth/*` needs a bearer token. Create an organisation with `POST /auth/register` (its first user becomes the admin), sign in with `POST /auth/login` (form fields `username` = email, `password`), and send `Authorization: Bearer <access_token>`. The interactive docs have an Authorize button for this flow. Postgres is on host port **5433** (`POSTGRES_PORT`), so it doesn't clash with a local Postgres. All ports listen on 127.0.0.1 only.
 
 ## Development
 
@@ -54,6 +43,7 @@ pytest              # SQLite and an in-process queue; Postgres-only tests are sk
 ruff check . && ruff format --check . && mypy app
 
 # Full suite on real Postgres + pgvector (includes search tests). The database is wiped.
+# CI runs exactly this (.github/workflows/ci.yml); `make check` runs the rest of the CI checks.
 docker compose up -d postgres
 docker compose exec postgres psql -U rag -c "CREATE DATABASE rag_test"   # once
 TEST_DATABASE_URL=postgresql+psycopg://rag:rag@localhost:5433/rag_test pytest
@@ -222,7 +212,7 @@ Create an organisation on the sign-up page, upload documents in **Library**, the
 - **SSE:** read from `fetch()` rather than `EventSource`, because the request needs a bearer token and a POST body. The parser handles events split across network chunks, CRLF line endings and keep-alive comments. The Vite proxy passes events through as they arrive (checked: events sent 0.7 s apart arrive 0.7 s apart).
 - **New endpoint:** `GET /directory` lists the active users and groups of the caller's own organisation (IDs and names only), so owners who are editors can choose whom to share with. Listing users was admin-only before.
 
-Not included yet: limiting a question to chosen documents (the API supports it, the UI doesn't yet); and serving the built app from Docker (Phase 11, nginx).
+Not included yet: limiting a question to chosen documents (the API supports it, the UI doesn't yet). In Docker the built app is served by nginx at http://localhost:8080 (Phase 11).
 
 ### Frontend tests
 
@@ -276,3 +266,26 @@ Details: [docs/performance.md](docs/performance.md).
 ### Results
 
 Not yet measured. The stack needs about 8 GB of free memory and this laptop has 6 GB in total, so the load test has to run on a larger machine or with hosted embeddings and reranking. The tooling has been checked with tests and a short smoke run (see docs/performance.md).
+
+## Local packaging, CI and one-command setup (Phase 11)
+
+Runbook: [docs/runbook.md](docs/runbook.md).
+
+- **One command:** `docker compose up -d --wait` (or `./scripts/rag up`) builds and starts the whole stack. Health checks gate the order: Postgres and Redis → `migrate` (Alembic, runs once, must succeed) → the model server → API (`/readyz`) and worker (Celery ping) → the web app.
+- **Images:** the backend is a multi-stage build. Dependencies are installed into a virtualenv in a builder stage, then copied with the source into a slim runtime that runs as a non-root user. PyTorch is CPU-only unless built for GPU, and an image for hosted models only can be built without it. The frontend is built with Node and served by unprivileged nginx (port 8080). nginx serves the app, caches hashed assets, and proxies `/api/` to the API with buffering off, so answers stream.
+- **Variants:** `docker-compose.hosted.yml` uses Voyage and drops the `models` container (about 2.5 GB of RAM saved). `docker-compose.gpu.yml` puts the local models on an NVIDIA GPU. The observability profile is from Phase 10. Memory and disk needs are listed in the runbook.
+- **Helper:** `scripts/rag` (bash; Git Bash on Windows) and a `Makefile` cover `up`, `seed`, `status`, `logs`, `eval`, `backup`, `restore`, `migrate`, `rollback`, `reset`, `psql` and `shell`. Each is also documented as plain Compose commands.
+- **Seed:** `seed --sample` loads 4 documents and `seed` loads the 68-document evaluation corpus, each into an "Evaluation" organisation. The demo users are an admin, a staff member and a Finance member, and Finance-only documents show access control: the same question is answered for Finance and "not found" for staff.
+- **Operations:** backup (`pg_dump` plus the uploaded files) and restore (one transaction, then migrations), a rollback procedure, and a clean reset that keeps the downloaded models.
+- **CI (GitHub Actions, checks only):**
+  - backend: ruff, format, mypy, and the full test suite against pgvector Postgres, including the row-level-security and permission tests that are skipped locally;
+  - frontend: types, unit tests, build, and Playwright;
+  - a smoke evaluation that starts the real model server, API and worker, seeds the sample through the API, and checks retrieval against minimum scores (`eval/baselines/retrieval-sample.json`);
+  - image builds and Compose validation.
+
+  Nothing is pushed or deployed.
+- **Fixed on the way:** the API no longer runs migrations on start, so two API processes can't race. Postgres, Redis and the API are now published on 127.0.0.1 only. `.gitattributes` keeps the helper script's line endings LF on Windows.
+
+### Status
+
+Written and checked statically: Compose configurations valid, workflow YAML parsed, script syntax and help or error paths tested, nginx config reviewed. **Not yet run:** the images have not been built and the stack has not been started from a clean clone (Docker can't run alongside the models on this 6 GB laptop), and the CI workflow will run for the first time on this PR. Expect fixes from that first run.

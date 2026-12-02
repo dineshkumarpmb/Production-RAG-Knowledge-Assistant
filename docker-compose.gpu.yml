@@ -1,0 +1,26 @@
+# Local models on an NVIDIA GPU (needs the NVIDIA Container Toolkit; check with
+# `docker run --rm --gpus all nvidia/cuda:12.8.0-base-ubuntu24.04 nvidia-smi`).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#
+# Builds a separate image with CUDA PyTorch (about 6 GB more disk) for the `models` service only;
+# the api and worker keep the CPU image. float16 halves model memory: bge-m3 needs about 1.2 GB
+# of VRAM, the default MiniLM reranker about 0.1 GB.
+services:
+  models:
+    build:
+      context: ./backend
+      args:
+        EXTRAS: local
+        TORCH_INDEX: https://download.pytorch.org/whl/cu128
+    image: rag-backend:gpu
+    environment:
+      LOCAL_MODEL_DEVICE: cuda
+      LOCAL_MODEL_DTYPE: ${LOCAL_MODEL_DTYPE:-float16}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

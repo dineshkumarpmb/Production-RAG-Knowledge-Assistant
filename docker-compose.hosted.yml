@@ -1,0 +1,20 @@
+# Hosted models instead of local ones: Voyage embeddings and reranking, no `models` container
+# (saves about 2.5 GB of RAM and the model download). Needs VOYAGE_API_KEY.
+#
+#   BACKEND_EXTRAS= docker compose -f docker-compose.yml -f docker-compose.hosted.yml up -d
+#
+# BACKEND_EXTRAS= (empty) also builds a smaller image without PyTorch. Documents embedded with
+# bge-m3 must be re-embedded after switching (docs/runbook.md, "Switching embedding models").
+x-hosted: &hosted
+  EMBEDDING_PROVIDER: voyage
+  RERANKER_PROVIDER: voyage
+
+services:
+  models:
+    profiles: ["local-models"]  # not started unless asked for
+  migrate:
+    environment: *hosted
+  api:
+    environment: *hosted
+  worker:
+    environment: *hosted

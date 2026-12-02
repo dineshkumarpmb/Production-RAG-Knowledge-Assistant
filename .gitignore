@@ -7,3 +7,6 @@ __pycache__/
 .ruff_cache/
 .env
 data/
+/.demo-password
+/.compose-variant
+/backups/

@@ -1,0 +1,191 @@
+# Checks only: lint, types, tests, a smoke evaluation and image builds. Nothing is pushed or
+# deployed (the project runs locally; see docs/runbook.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (lint, types, tests on Postgres)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+          POSTGRES_DB: rag_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d rag_test" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Type-check
+        run: mypy app
+      - name: Tests (unit, integration, and the Postgres suite with row-level security)
+        env:
+          # Runs the migrations into a fresh schema; tests connect as the unprivileged app role.
+          TEST_DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/rag_test
+        run: pytest -q
+
+  frontend:
+    name: Frontend (types, unit tests, build, browser tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests (against a mocked API)
+        run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results
+          retention-days: 7
+
+  smoke-eval:
+    name: Smoke evaluation (real models, sample corpus)
+    # The whole ingestion and retrieval path with the real local models: migrations, model
+    # server, API, worker, upload through the API, then the retrieval evaluation against the
+    # minimum scores in eval/baselines/retrieval-sample.json.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+          POSTGRES_DB: rag
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d rag" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://rag_app:rag_app@localhost:5432/rag
+      MIGRATION_DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/rag
+      REDIS_URL: redis://localhost:6379/0
+      STORAGE_DIR: /tmp/rag-uploads  # (the runner context is not available in job-level env)
+      EMBEDDING_PROVIDER: local
+      RERANKER_PROVIDER: local
+      MODEL_SERVER_URL: http://localhost:8001
+      LOG_JSON: "false"
+      RAG_PASSWORD: ci-only-password-123
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install (CPU PyTorch, local models)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[local]"
+      - name: Cache the models (~2.3 GB)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-bge-m3-minilm-v1
+      - run: alembic upgrade head
+      - name: Start the model server, API and worker
+        run: |
+          nohup uvicorn app.model_server:app --port 8001 > "$RUNNER_TEMP/models.log" 2>&1 &
+          for i in $(seq 1 120); do curl -sf --max-time 600 localhost:8001/healthz && break; sleep 5; done
+          nohup uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          nohup celery -A app.workers.celery_app:celery_app worker -Q ingestion --concurrency=1 \
+            > "$RUNNER_TEMP/worker.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8000/readyz && break; sleep 2; done
+          curl -sf localhost:8000/readyz
+      - name: Seed the sample corpus through the API
+        run: python -m app.evaluation.load_corpus --sample --timeout 900
+      - name: Retrieval evaluation against the minimum scores
+        run: >-
+          python -m app.evaluation.retrieval --dataset ../eval/datasets/sample_qa.jsonl
+          --user-email eval-finance@example.com --baseline ../eval/baselines/retrieval-sample.json
+          --max-drop 0 --out "$RUNNER_TEMP/reports" --no-db
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-eval
+          path: |
+            ${{ runner.temp }}/reports
+            ${{ runner.temp }}/*.log
+          retention-days: 14
+
+  images:
+    name: Build images (no push)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Backend image (with local models)
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          build-args: EXTRAS=local
+          tags: rag-backend:ci
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          tags: rag-frontend:ci
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+      - name: Compose files are valid
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.hosted.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+      - name: Helper script parses
+        run: bash -n scripts/rag
