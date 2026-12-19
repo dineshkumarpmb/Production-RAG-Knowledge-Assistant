@@ -111,6 +111,7 @@ Full tables, intervals and sources: [docs/results.md](docs/results.md).
 | | |
 |---|---|
 | [docs/user-guide.md](docs/user-guide.md) | **Start here:** running the application and using it (library, sharing, chat, sources, administration) |
+| [docs/screenshots/demo/](docs/screenshots/demo/README.md) | A screenshot tour of every page, with screen recordings (demo data) |
 | [docs/components.md](docs/components.md) | How each part works: ingestion, chunking, retrieval, reranking, answers, permissions, conversations, web app |
 | [docs/security.md](docs/security.md) | Security model and threat analysis |
 | [docs/evaluation.md](docs/evaluation.md) | Evaluation methodology; commands and metric definitions in [eval/README.md](eval/README.md) |
