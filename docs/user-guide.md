@@ -5,6 +5,9 @@ How to start the Knowledge Assistant, and how to use it: uploading documents, sh
 - [Part 1: Run the application](#part-1-run-the-application)
 - [Part 2: Use the application](#part-2-use-the-application)
 - [Part 3: Common questions](#part-3-common-questions)
+- [Part 4: Screenshots and screen recordings](#part-4-screenshots-and-screen-recordings)
+
+To see every page before installing anything, look at the [screenshot tour](screenshots/demo/README.md).
 
 ---
 
@@ -227,3 +230,32 @@ To limit spending, set `DAILY_BUDGET_USD` in `.env` (and `BUDGET_ACTION=block` t
 **The page won't load, or a document is stuck on queued.** Run `./scripts/rag status`: every service should be *healthy*. Then `./scripts/rag logs worker`. The [runbook](runbook.md#troubleshooting) lists the common causes and fixes.
 
 **I forgot the demo password.** It is in the `.demo-password` file in the project folder.
+
+---
+
+## Part 4: Screenshots and screen recordings
+
+A script walks through every page and activity in a browser, taking a screenshot at each step and recording a video of each flow. It covers signing in, the library and sharing, asking and checking sources, edge cases, all the admin tabs, and the viewer and dark mode.
+
+**Demo data (no backend needed).** This drives the real web app against its built-in mock API:
+
+```bash
+cd frontend
+npm install
+npx playwright install chromium     # once
+npm run capture                     # about a minute
+```
+
+The results go to `docs/screenshots/demo/`: 25 numbered PNG screenshots, `videos/*.webm` (one recording per flow, playable in any browser), and a `README.md` gallery with captions. The pages are the real frontend, but the documents, answers and numbers are demo data.
+
+**The running application.** Start it and seed the demo (Part 1), then point the same script at it with an administrator account:
+
+```bash
+cd frontend
+CAPTURE_URL=http://localhost:8080 CAPTURE_EMAIL=eval-admin@example.com CAPTURE_PASSWORD="$(cat ../.demo-password)" npm run capture
+```
+
+In PowerShell, set the variables first: `$env:CAPTURE_URL="http://localhost:8080"`, `$env:CAPTURE_EMAIL="eval-admin@example.com"`, `$env:CAPTURE_PASSWORD=(Get-Content ..\.demo-password)`, then run `npm run capture`.
+
+The results go to `docs/screenshots/live/`. Every answer, citation and figure in them comes from the real system. Set `CAPTURE_QUESTION` to ask something else. The upload and model-failure steps run only in demo mode, because they would change real data or need a staged failure.
+

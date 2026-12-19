@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "capture": "playwright test --config playwright.capture.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
